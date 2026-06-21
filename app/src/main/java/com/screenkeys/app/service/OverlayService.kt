@@ -22,6 +22,9 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -49,6 +52,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var editMode = false
     private var injecting = false
 
+    private var recordingKeyId: String? = null
+    private var recordBar: View? = null
+    private var captureLayer: View? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -62,6 +69,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         pendingEdit?.let {
             enterKeyEdit(it)
             pendingEdit = null
+        }
+        pendingRecord?.let {
+            startRecording(it)
+            pendingRecord = null
         }
     }
 
@@ -88,6 +99,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     override fun onDestroy() {
+        cleanupRecordViews()
         removeAllKeyViews()
         controlHandle?.let { runCatching { wm.removeView(it) } }
         controlHandle = null
@@ -244,13 +256,18 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     /**
-     * Injects a tap at the button's own location. The button window is briefly made
-     * non-touchable so the synthetic tap falls through to whatever app is beneath it.
+     * Injects a tap. If the key has a recorded target it taps there; otherwise it taps the
+     * button's own location (briefly making the button non-touchable so the synthetic tap
+     * falls through to whatever app is beneath it).
      */
     private fun performTap(config: KeyConfig) {
         val service = KeyAccessibilityService.instance
         if (service == null) {
             Toast.makeText(this, "Enable ScreenKeys accessibility in Settings", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (config.targetX >= 0 && config.targetY >= 0) {
+            service.tap(config.targetX.toFloat(), config.targetY.toFloat())
             return
         }
         if (injecting) return
@@ -269,6 +286,120 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 injecting = false
             }, 90)
         }, 35)
+    }
+
+    // --- Record tap target ----------------------------------------------------
+
+    private fun startRecording(keyId: String) {
+        cleanupRecordViews()
+        recordingKeyId = keyId
+        showRecordBar()
+    }
+
+    private fun showRecordBar() {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(0xEE1A1A1A.toInt())
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val label = TextView(this).apply {
+            text = "Open your app, then tap Capture"
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val capture = Button(this).apply {
+            text = "Capture"
+            setOnClickListener { showCaptureLayer() }
+        }
+        val cancel = Button(this).apply {
+            text = "Cancel"
+            setOnClickListener { cancelRecording() }
+        }
+        bar.addView(label)
+        bar.addView(capture)
+        bar.addView(cancel)
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP }
+
+        recordBar = bar
+        runCatching { wm.addView(bar, lp) }
+    }
+
+    private fun showCaptureLayer() {
+        recordBar?.let { runCatching { wm.removeView(it) } }
+        recordBar = null
+
+        val density = resources.displayMetrics.density
+        val layer = FrameLayout(this).apply { setBackgroundColor(0x66000000) }
+        val hint = TextView(this).apply {
+            text = "Tap the exact spot you want this button to tap"
+            setTextColor(0xFFFFFFFF.toInt())
+            setBackgroundColor(0xCC000000.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setPadding((16 * density).toInt(), (12 * density).toInt(), (16 * density).toInt(), (12 * density).toInt())
+        }
+        layer.addView(
+            hint,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            ).apply { topMargin = (48 * density).toInt() }
+        )
+        layer.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_UP) finishRecording(e.rawX, e.rawY)
+            true
+        }
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+
+        captureLayer = layer
+        runCatching { wm.addView(layer, lp) }
+    }
+
+    private fun finishRecording(x: Float, y: Float) {
+        val keyId = recordingKeyId
+        cleanupRecordViews()
+        recordingKeyId = null
+        if (keyId == null) return
+        val list = KeyStore.load(this)
+        val key = list.firstOrNull { it.id == keyId } ?: return
+        key.targetX = x.toInt()
+        key.targetY = y.toInt()
+        KeyStore.save(this, list)
+        reloadKeys()
+        Toast.makeText(this, "Target set \u2713", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun cancelRecording() {
+        cleanupRecordViews()
+        recordingKeyId = null
+        Toast.makeText(this, "Recording cancelled", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun cleanupRecordViews() {
+        recordBar?.let { runCatching { wm.removeView(it) } }
+        recordBar = null
+        captureLayer?.let { runCatching { wm.removeView(it) } }
+        captureLayer = null
     }
 
     // --- Edit mode + control handle ------------------------------------------
@@ -434,9 +565,27 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         @Volatile
         private var pendingEdit: KeyConfig? = null
 
+        @Volatile
+        private var pendingRecord: String? = null
+
         /** Live-preview [config] on the overlay (in place, not persisted). */
         fun preview(config: KeyConfig) {
             instance?.applyPreview(config)
+        }
+
+        /**
+         * Starts the two-step "record tap target" flow for the key with [keyId]: a floating bar
+         * lets the user open their app and then arm a full-screen capture that records the tapped
+         * coordinates onto the key. Starts the overlay first if needed (and permitted).
+         */
+        fun record(context: Context, keyId: String) {
+            val svc = instance
+            if (svc != null) {
+                svc.startRecording(keyId)
+            } else if (Settings.canDrawOverlays(context)) {
+                pendingRecord = keyId
+                start(context)
+            }
         }
 
         /**

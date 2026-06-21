@@ -160,15 +160,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun addKey() {
         val newKey = KeyConfig(label = "Key ${KeyStore.load(this).size + 1}")
-        KeyEditorDialog.show(this, newKey) { saved ->
-            KeyStore.upsert(this, saved)
-            refreshServiceIfRunning()
-            refreshUi()
-        }
+        KeyEditorDialog.show(
+            context = this,
+            original = newKey,
+            onRecordTarget = { saved ->
+                KeyStore.upsert(this, saved)
+                refreshServiceIfRunning()
+                OverlayService.record(this, saved.id)
+                refreshUi()
+            },
+            onSave = { saved ->
+                KeyStore.upsert(this, saved)
+                refreshServiceIfRunning()
+                refreshUi()
+            }
+        )
     }
 
     private fun editKey(key: KeyConfig) {
         val startedForEdit = !OverlayService.isRunning && Settings.canDrawOverlays(this)
+        var recording = false
         OverlayService.beginEdit(this, key)
         KeyEditorDialog.show(
             context = this,
@@ -177,7 +188,17 @@ class MainActivity : AppCompatActivity() {
             onCancel = { OverlayService.preview(key) },
             onClose = {
                 OverlayService.endEdit(key)
-                if (startedForEdit) OverlayService.stop(this)
+                if (startedForEdit && !recording) OverlayService.stop(this)
+            },
+            onRecordTarget = { saved ->
+                recording = true
+                val current = KeyStore.load(this).firstOrNull { it.id == saved.id }
+                val merged = if (current != null)
+                    saved.copy(x = current.x, y = current.y, size = current.size) else saved
+                KeyStore.upsert(this, merged)
+                refreshServiceIfRunning()
+                OverlayService.record(this, merged.id)
+                refreshUi()
             },
             onSave = { saved ->
                 val current = KeyStore.load(this).firstOrNull { it.id == saved.id }

@@ -36,10 +36,14 @@ object KeyEditorDialog {
         onPreview: (KeyConfig) -> Unit = {},
         onCancel: () -> Unit = {},
         onClose: () -> Unit = {},
+        onRecordTarget: (KeyConfig) -> Unit = {},
         onSave: (KeyConfig) -> Unit
     ) {
         val binding = DialogKeyEditorBinding.inflate(android.view.LayoutInflater.from(context))
         val draft = original.copy()
+
+        var committed = false
+        var dialogHolder: AlertDialog? = null
 
         fun preview() = onPreview(draft.copy())
 
@@ -53,6 +57,8 @@ object KeyEditorDialog {
         fun applyActionVisibility() {
             val isTap = binding.actionTypeSpinner.selectedItemPosition == 0
             binding.tapHint.visibility = if (isTap) View.VISIBLE else View.GONE
+            binding.targetStatus.visibility = if (isTap) View.VISIBLE else View.GONE
+            binding.recordButton.visibility = if (isTap) View.VISIBLE else View.GONE
             binding.outputLabel.visibility = if (isTap) View.GONE else View.VISIBLE
             binding.outputInput.visibility = if (isTap) View.GONE else View.VISIBLE
         }
@@ -63,6 +69,19 @@ object KeyEditorDialog {
                 override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
             }
         applyActionVisibility()
+
+        binding.targetStatus.text = if (draft.targetX >= 0 && draft.targetY >= 0)
+            "Tap target: (${draft.targetX}, ${draft.targetY})" else "Tap target: not set (taps where the button sits)"
+        binding.recordButton.setOnClickListener {
+            draft.actionType = ActionType.TAP
+            draft.label = binding.labelInput.text.toString()
+            draft.outputText = binding.outputInput.text.toString()
+            draft.textSize = max(8, binding.textSizeBar.progress)
+            draft.cornerRadius = binding.radiusBar.progress
+            committed = true
+            onRecordTarget(draft)
+            dialogHolder?.dismiss()
+        }
 
         binding.labelInput.setText(draft.label)
         binding.outputInput.setText(draft.outputText)
@@ -101,7 +120,6 @@ object KeyEditorDialog {
             preview()
         }
 
-        var committed = false
         val dialog = AlertDialog.Builder(context)
             .setTitle("Edit key")
             .setView(binding.root)
@@ -117,6 +135,7 @@ object KeyEditorDialog {
             }
             .setNegativeButton("Cancel", null)
             .create()
+        dialogHolder = dialog
         dialog.setOnDismissListener {
             if (!committed) onCancel()
             onClose()

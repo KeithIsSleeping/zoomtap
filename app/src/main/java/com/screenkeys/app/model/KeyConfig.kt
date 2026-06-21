@@ -20,6 +20,8 @@ data class KeyConfig(
     var x: Int = 100,
     var y: Int = 300,
     var size: Int = 160,
+    var targetX: Int = -1,
+    var targetY: Int = -1,
     var enabled: Boolean = true,
     var backgroundColor: Int = 0xCC3F51B5.toInt(),
     var textColor: Int = 0xFFFFFFFF.toInt(),
@@ -34,6 +36,8 @@ data class KeyConfig(
         put("x", x)
         put("y", y)
         put("size", size)
+        put("targetX", targetX)
+        put("targetY", targetY)
         put("enabled", enabled)
         put("backgroundColor", backgroundColor)
         put("textColor", textColor)
@@ -50,6 +54,8 @@ data class KeyConfig(
             x = o.optInt("x", 100),
             y = o.optInt("y", 300),
             size = o.optInt("size", 160),
+            targetX = o.optInt("targetX", -1),
+            targetY = o.optInt("targetY", -1),
             enabled = o.optBoolean("enabled", true),
             backgroundColor = o.optInt("backgroundColor", 0xCC3F51B5.toInt()),
             textColor = o.optInt("textColor", 0xFFFFFFFF.toInt()),
