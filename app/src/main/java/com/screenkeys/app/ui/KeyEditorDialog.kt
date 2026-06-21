@@ -45,6 +45,7 @@ object KeyEditorDialog {
         original: KeyConfig,
         onPreview: (KeyConfig) -> Unit = {},
         onCancel: () -> Unit = {},
+        onClose: () -> Unit = {},
         onSave: (KeyConfig) -> Unit
     ) {
         val binding = DialogKeyEditorBinding.inflate(android.view.LayoutInflater.from(context))
@@ -138,6 +139,7 @@ object KeyEditorDialog {
             .create()
         dialog.setOnDismissListener {
             if (!committed) onCancel()
+            onClose()
         }
         dialog.show()
     }

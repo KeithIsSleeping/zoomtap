@@ -38,6 +38,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     private lateinit var wm: WindowManager
     private val keyViews = mutableListOf<OverlayKeyView>()
+    private val tempEditIds = mutableSetOf<String>()
     private var controlHandle: TextView? = null
     private var editMode = false
 
@@ -127,6 +128,38 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val preserved = if (lp != null) config.copy(x = lp.x, y = lp.y, size = lp.width) else config.copy()
         view.config = preserved
         view.applyConfig()
+    }
+
+    /**
+     * Temporarily surfaces [config] as a moveable key while the user edits it in the app, even when
+     * the overlay isn't in global edit mode. If the key isn't currently shown (e.g. it's disabled),
+     * a temporary view is added so it can be seen and repositioned. Paired with [exitKeyEdit].
+     */
+    private fun enterKeyEdit(config: KeyConfig) {
+        var view = keyViews.firstOrNull { it.config.id == config.id }
+        if (view == null) {
+            addKeyView(config)
+            view = keyViews.lastOrNull { it.config.id == config.id }
+            tempEditIds.add(config.id)
+        }
+        view?.editMode = true
+    }
+
+    /**
+     * Reverts the temporary edit state started by [enterKeyEdit]: removes a view that was only
+     * shown for editing, or restores a normally-visible key to the current global edit mode.
+     * Position/size changes made during editing are already persisted via [onConfigChanged].
+     */
+    private fun exitKeyEdit(config: KeyConfig) {
+        val view = keyViews.firstOrNull { it.config.id == config.id }
+        if (tempEditIds.remove(config.id)) {
+            view?.let {
+                runCatching { wm.removeView(it) }
+                keyViews.remove(it)
+            }
+        } else {
+            view?.editMode = editMode
+        }
     }
 
     override fun onKeyPressed(config: KeyConfig) {
@@ -317,6 +350,16 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         /** Live-preview [config] on the overlay (in place, not persisted). */
         fun preview(config: KeyConfig) {
             instance?.applyPreview(config)
+        }
+
+        /** Temporarily show and unlock [config] for editing, regardless of global edit mode. */
+        fun beginEdit(config: KeyConfig) {
+            instance?.enterKeyEdit(config)
+        }
+
+        /** End the temporary edit started by [beginEdit], restoring the prior overlay state. */
+        fun endEdit(config: KeyConfig) {
+            instance?.exitKeyEdit(config)
         }
 
         const val CHANNEL_ID = "screenkeys_overlay"
