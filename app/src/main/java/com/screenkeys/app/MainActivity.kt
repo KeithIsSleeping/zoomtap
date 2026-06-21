@@ -30,6 +30,18 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        val basePad = (16 * resources.displayMetrics.density).toInt()
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            v.setPadding(
+                bars.left + basePad,
+                bars.top + basePad,
+                bars.right + basePad,
+                bars.bottom + basePad
+            )
+            insets
+        }
+
         adapter = KeyAdapter(
             onEdit = { editKey(it) },
             onDelete = { confirmDelete(it) },
