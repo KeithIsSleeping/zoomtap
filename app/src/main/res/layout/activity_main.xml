@@ -25,10 +25,10 @@
         android:text="Start overlay" />
 
     <Button
-        android:id="@+id/accessibilityButton"
+        android:id="@+id/shizukuButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Enable typing (accessibility)" />
+        android:text="Enable key injection (Shizuku)" />
 
     <LinearLayout
         android:layout_width="match_parent"

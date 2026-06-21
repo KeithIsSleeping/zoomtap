@@ -14,8 +14,10 @@ import com.screenkeys.app.data.KeyStore
 import com.screenkeys.app.databinding.ActivityMainBinding
 import com.screenkeys.app.model.KeyConfig
 import com.screenkeys.app.service.OverlayService
+import com.screenkeys.app.service.InputInjector
 import com.screenkeys.app.ui.KeyAdapter
 import com.screenkeys.app.ui.KeyEditorDialog
+import rikka.shizuku.Shizuku
 
 class MainActivity : AppCompatActivity() {
 
@@ -24,6 +26,23 @@ class MainActivity : AppCompatActivity() {
 
     private val notifPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private val permissionResultListener =
+        Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == InputInjector.PERMISSION_REQUEST_CODE) {
+                if (grantResult == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    InputInjector.bind()
+                }
+                refreshUi()
+            }
+        }
+
+    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        runOnUiThread { refreshUi() }
+    }
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        runOnUiThread { refreshUi() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,13 +75,22 @@ class MainActivity : AppCompatActivity() {
 
         binding.permissionButton.setOnClickListener { requestOverlayPermission() }
         binding.serviceButton.setOnClickListener { toggleService() }
-        binding.accessibilityButton.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
+        binding.shizukuButton.setOnClickListener { onShizukuButton() }
         binding.addButton.setOnClickListener { addKey() }
         binding.editModeButton.setOnClickListener { toggleEditMode() }
 
+        Shizuku.addRequestPermissionResultListener(permissionResultListener)
+        Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+        Shizuku.addBinderDeadListener(binderDeadListener)
+
         requestNotificationPermission()
+    }
+
+    override fun onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(permissionResultListener)
+        Shizuku.removeBinderReceivedListener(binderReceivedListener)
+        Shizuku.removeBinderDeadListener(binderDeadListener)
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -86,17 +114,68 @@ class MainActivity : AppCompatActivity() {
         binding.emptyText.visibility =
             if (keys.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
 
-        val typingOn = com.screenkeys.app.service.TypingAccessibilityService.isEnabled(this)
-        binding.accessibilityButton.text =
-            if (typingOn) "Typing enabled \u2713 (tap to manage)"
-            else "Enable typing (accessibility)"
+        InputInjector.bind()
+        val injectStatus = InputInjector.status(this)
+        binding.shizukuButton.text = when (injectStatus) {
+            InputInjector.Status.NOT_INSTALLED -> "Install Shizuku (required for keys)"
+            InputInjector.Status.NOT_RUNNING -> "Start Shizuku service"
+            InputInjector.Status.NO_PERMISSION -> "Grant Shizuku permission"
+            InputInjector.Status.NOT_BOUND -> "Connecting to Shizuku\u2026"
+            InputInjector.Status.READY -> "Key injection ready \u2713"
+        }
 
         binding.statusText.text = when {
             !canOverlay -> "Overlay permission required."
-            running -> "Overlay running \u00B7 ${keys.count { it.enabled }} key(s) \u00B7 " +
-                if (typingOn) "typing on" else "typing off"
-            else -> "Overlay is stopped." + if (!typingOn) " Enable typing to type into apps." else ""
+            injectStatus != InputInjector.Status.READY ->
+                "Set up Shizuku so keys can be sent to games."
+            running -> "Overlay running \u00B7 ${keys.count { it.enabled }} key(s) \u00B7 injection ready"
+            else -> "Ready. Start the overlay to show your keys."
         }
+    }
+
+    private fun onShizukuButton() {
+        when (InputInjector.status(this)) {
+            InputInjector.Status.NOT_INSTALLED -> openShizukuHelp()
+            InputInjector.Status.NOT_RUNNING -> openShizukuApp()
+            InputInjector.Status.NO_PERMISSION -> InputInjector.requestPermission()
+            InputInjector.Status.NOT_BOUND -> InputInjector.bind()
+            InputInjector.Status.READY ->
+                Toast.makeText(this, "Key injection is ready.", Toast.LENGTH_SHORT).show()
+        }
+        binding.shizukuButton.postDelayed({ refreshUi() }, 300)
+    }
+
+    private fun openShizukuApp() {
+        val intent = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+        if (intent != null) {
+            startActivity(intent)
+        } else {
+            openShizukuHelp()
+        }
+    }
+
+    private fun openShizukuHelp() {
+        AlertDialog.Builder(this)
+            .setTitle("Shizuku required")
+            .setMessage(
+                "ScreenKeys sends key presses to other apps through Shizuku, which grants " +
+                    "shell-level permission without rooting.\n\n" +
+                    "1. Install Shizuku from the Play Store.\n" +
+                    "2. Start it via wireless debugging (no PC needed on Android 11+).\n" +
+                    "3. Come back and grant ScreenKeys permission."
+            )
+            .setPositiveButton("Open Play Store") { _, _ ->
+                runCatching {
+                    startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("market://details?id=moe.shizuku.privileged.api")
+                        )
+                    )
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun toggleService() {

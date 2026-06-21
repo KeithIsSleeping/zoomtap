@@ -48,6 +48,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         isRunning = true
         startInForeground()
+        InputInjector.bind()
         addControlHandle()
         reloadKeys()
     }
@@ -112,13 +113,21 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     override fun onKeyPressed(config: KeyConfig) {
-        val text = config.outputText.ifBlank { config.label }
-        val typed = TypingAccessibilityService.instance?.typeText(text) ?: false
-        if (!typed) {
-            val msg = if (TypingAccessibilityService.isEnabled(this)) {
-                "Tap a text field first"
-            } else {
-                "Enable ScreenKeys typing in the app to type text"
+        InputInjector.bind()
+        val ok = when (config.actionType) {
+            com.screenkeys.app.model.ActionType.KEYCODE -> InputInjector.injectKey(config.keyCode)
+            com.screenkeys.app.model.ActionType.TEXT -> {
+                val text = config.outputText.ifBlank { config.label }
+                InputInjector.injectText(text)
+            }
+        }
+        if (!ok) {
+            val msg = when (InputInjector.status(this)) {
+                InputInjector.Status.NOT_INSTALLED -> "Install Shizuku to enable key injection"
+                InputInjector.Status.NOT_RUNNING -> "Start Shizuku, then reopen ScreenKeys"
+                InputInjector.Status.NO_PERMISSION -> "Grant Shizuku permission in the app"
+                InputInjector.Status.NOT_BOUND -> "Connecting to Shizuku, try again"
+                InputInjector.Status.READY -> "Injection failed"
             }
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
