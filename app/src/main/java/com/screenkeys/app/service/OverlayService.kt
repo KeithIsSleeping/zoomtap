@@ -9,11 +9,13 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.GestureDetector
@@ -29,6 +31,7 @@ import com.screenkeys.app.data.KeyStore
 import com.screenkeys.app.model.KeyConfig
 import com.screenkeys.app.widget.OverlayKeyView
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * Foreground service that renders the on-screen keys and a floating control handle on top of
@@ -41,6 +44,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private val keyViews = mutableListOf<OverlayKeyView>()
     private val tempEditIds = mutableSetOf<String>()
     private var controlHandle: TextView? = null
+    private var controlHandleParams: WindowManager.LayoutParams? = null
     private var editMode = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -73,10 +77,20 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         return START_STICKY
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // The screen dimensions change on rotation (e.g. games that force landscape). Re-clamp every
+        // overlay into the new bounds so keys saved in one orientation aren't left off-screen in
+        // another. The control handle is posted as well to catch the settled display metrics.
+        relayoutWithinBounds()
+        controlHandle?.post { relayoutWithinBounds() }
+    }
+
     override fun onDestroy() {
         removeAllKeyViews()
         controlHandle?.let { runCatching { wm.removeView(it) } }
         controlHandle = null
+        controlHandleParams = null
         isRunning = false
         if (instance === this) instance = null
         super.onDestroy()
@@ -90,8 +104,44 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         setEditMode(editMode)
     }
 
+    /** Returns the current display size in pixels for the active rotation. */
+    private fun screenSize(): Pair<Int, Int> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.currentWindowMetrics.bounds
+            bounds.width() to bounds.height()
+        } else {
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(dm)
+            dm.widthPixels to dm.heightPixels
+        }
+    }
+
+    /**
+     * Clamps every overlay so it stays fully on screen in the current orientation. Key views are
+     * positioned from their saved config (the stored position is never mutated, so rotating back
+     * restores the original layout); the control handle is clamped from its live position.
+     */
+    private fun relayoutWithinBounds() {
+        val (sw, sh) = screenSize()
+        keyViews.forEach { v ->
+            val lp = v.params ?: return@forEach
+            lp.x = v.config.x.coerceIn(0, max(0, sw - lp.width))
+            lp.y = v.config.y.coerceIn(0, max(0, sh - lp.height))
+            runCatching { wm.updateViewLayout(v, lp) }
+        }
+        val handle = controlHandle
+        val handleLp = controlHandleParams
+        if (handle != null && handleLp != null) {
+            handleLp.x = handleLp.x.coerceIn(0, max(0, sw - handleLp.width))
+            handleLp.y = handleLp.y.coerceIn(0, max(0, sh - handleLp.height))
+            runCatching { wm.updateViewLayout(handle, handleLp) }
+        }
+    }
+
     private fun addKeyView(config: KeyConfig) {
         val view = OverlayKeyView(this, config)
+        val (sw, sh) = screenSize()
         val lp = WindowManager.LayoutParams(
             config.size,
             config.size,
@@ -101,8 +151,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = config.x
-            y = config.y
+            x = config.x.coerceIn(0, max(0, sw - config.size))
+            y = config.y.coerceIn(0, max(0, sh - config.size))
         }
         view.attach(wm, lp)
         view.listener = this
@@ -266,6 +316,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         controlHandle = handle
+        controlHandleParams = lp
         runCatching { wm.addView(handle, lp) }
     }
 
