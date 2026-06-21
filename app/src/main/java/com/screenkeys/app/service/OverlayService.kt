@@ -13,6 +13,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.GestureDetector
@@ -53,6 +54,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         InputInjector.bind()
         addControlHandle()
         reloadKeys()
+        pendingEdit?.let {
+            enterKeyEdit(it)
+            pendingEdit = null
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -347,18 +352,33 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         @Volatile
         private var instance: OverlayService? = null
 
+        @Volatile
+        private var pendingEdit: KeyConfig? = null
+
         /** Live-preview [config] on the overlay (in place, not persisted). */
         fun preview(config: KeyConfig) {
             instance?.applyPreview(config)
         }
 
-        /** Temporarily show and unlock [config] for editing, regardless of global edit mode. */
-        fun beginEdit(config: KeyConfig) {
-            instance?.enterKeyEdit(config)
+        /**
+         * Temporarily show and unlock [config] for editing, regardless of global edit mode. If the
+         * overlay isn't running yet, it is started (when overlay permission is granted) so the key
+         * becomes visible while editing. Pair with [endEdit]; the caller is responsible for stopping
+         * an overlay that it started only for editing.
+         */
+        fun beginEdit(context: Context, config: KeyConfig) {
+            val svc = instance
+            if (svc != null) {
+                svc.enterKeyEdit(config)
+            } else if (Settings.canDrawOverlays(context)) {
+                pendingEdit = config
+                start(context)
+            }
         }
 
         /** End the temporary edit started by [beginEdit], restoring the prior overlay state. */
         fun endEdit(config: KeyConfig) {
+            pendingEdit = null
             instance?.exitKeyEdit(config)
         }
 

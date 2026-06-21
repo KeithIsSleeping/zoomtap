@@ -254,13 +254,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun editKey(key: KeyConfig) {
-        OverlayService.beginEdit(key)
+        val startedForEdit = !OverlayService.isRunning && Settings.canDrawOverlays(this)
+        OverlayService.beginEdit(this, key)
         KeyEditorDialog.show(
             context = this,
             original = key,
             onPreview = { preview -> OverlayService.preview(preview) },
             onCancel = { OverlayService.preview(key) },
-            onClose = { OverlayService.endEdit(key) },
+            onClose = {
+                OverlayService.endEdit(key)
+                if (startedForEdit) OverlayService.stop(this)
+            },
             onSave = { saved ->
                 val current = KeyStore.load(this).firstOrNull { it.id == saved.id }
                 val merged = if (current != null)
