@@ -24,6 +24,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var adapter: KeyAdapter
 
+    private var primaryAction: () -> Unit = {}
+
     private val notifPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -73,9 +75,8 @@ class MainActivity : AppCompatActivity() {
         binding.keyList.layoutManager = LinearLayoutManager(this)
         binding.keyList.adapter = adapter
 
-        binding.permissionButton.setOnClickListener { requestOverlayPermission() }
         binding.serviceButton.setOnClickListener { toggleService() }
-        binding.shizukuButton.setOnClickListener { onShizukuButton() }
+        binding.shizukuButton.setOnClickListener { primaryAction() }
         binding.addButton.setOnClickListener { addKey() }
         binding.editModeButton.setOnClickListener { toggleEditMode() }
 
@@ -87,6 +88,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        InputInjector.onStateChanged = null
         Shizuku.removeRequestPermissionResultListener(permissionResultListener)
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
@@ -95,18 +97,23 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Auto-refresh the moment the privileged service connects/disconnects, so the user
+        // never has to tap to move past "Connecting to Shizuku…".
+        InputInjector.onStateChanged = { runOnUiThread { refreshUi() } }
         refreshUi()
+    }
+
+    override fun onPause() {
+        InputInjector.onStateChanged = null
+        super.onPause()
     }
 
     private fun refreshUi() {
         val canOverlay = Settings.canDrawOverlays(this)
-        binding.permissionButton.visibility = if (canOverlay) android.view.View.GONE
-            else android.view.View.VISIBLE
-
-        binding.serviceButton.text =
-            if (OverlayService.isRunning) "Stop overlay" else "Start overlay"
-
         val running = OverlayService.isRunning
+
+        binding.serviceButton.text = if (running) "Stop overlay" else "Start overlay"
+        binding.serviceButton.isEnabled = canOverlay
         binding.editModeButton.isEnabled = running
 
         val keys = KeyStore.load(this)
@@ -115,34 +122,55 @@ class MainActivity : AppCompatActivity() {
             if (keys.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
 
         InputInjector.bind()
-        val injectStatus = InputInjector.status(this)
-        binding.shizukuButton.text = when (injectStatus) {
-            InputInjector.Status.NOT_INSTALLED -> "Install Shizuku (required for keys)"
-            InputInjector.Status.NOT_RUNNING -> "Start Shizuku service"
-            InputInjector.Status.NO_PERMISSION -> "Grant Shizuku permission"
-            InputInjector.Status.NOT_BOUND -> "Connecting to Shizuku\u2026"
-            InputInjector.Status.READY -> "Key injection ready \u2713"
+
+        val installed = InputInjector.isShizukuInstalled(this)
+        val shizukuRunning = InputInjector.isShizukuRunning()
+        val authorized = InputInjector.hasPermission()
+        val bound = InputInjector.isReady()
+        val allReady = bound && canOverlay
+
+        // Live checklist
+        fun mark(done: Boolean) = if (done) "\u2705" else "\u2B1C"
+        binding.setupStepsText.text = listOf(
+            "${mark(installed)}  1. Install Shizuku",
+            "${mark(shizukuRunning)}  2. Start Shizuku service",
+            "${mark(authorized && bound)}  3. Authorize ScreenKeys",
+            "${mark(canOverlay)}  4. Allow display over other apps"
+        ).joinToString("\n")
+
+        // Primary call-to-action drives whatever step is next
+        when {
+            !installed -> setPrimary("Install Shizuku") { openInstallShizuku() }
+            !shizukuRunning -> setPrimary("Start Shizuku") { openShizukuApp() }
+            !authorized -> setPrimary("Authorize ScreenKeys") { InputInjector.requestPermission() }
+            !bound -> setPrimary("Connecting to Shizuku\u2026", enabled = false) {}
+            !canOverlay -> setPrimary("Allow display over other apps") { requestOverlayPermission() }
+            else -> setPrimary("Restart Shizuku", enabled = true) { openShizukuApp() }
+        }
+
+        // Reboot guidance — only relevant once Shizuku is installed
+        binding.rebootHintText.visibility =
+            if (installed) android.view.View.VISIBLE else android.view.View.GONE
+        binding.rebootHintText.text = if (!shizukuRunning && installed) {
+            "\u26A0\uFE0F Shizuku isn't running. It stops every time you restart your phone. " +
+                "Tap \u201CStart Shizuku\u201D, then in Shizuku tap Start (via wireless debugging) \u2014 " +
+                "about 15 seconds, no computer needed."
+        } else {
+            "\u2139\uFE0F Heads up: Shizuku turns off when you restart your phone. If your keys stop " +
+                "working after a reboot, come back here and tap \u201CRestart Shizuku\u201D."
         }
 
         binding.statusText.text = when {
-            !canOverlay -> "Overlay permission required."
-            injectStatus != InputInjector.Status.READY ->
-                "Set up Shizuku so keys can be sent to games."
-            running -> "Overlay running \u00B7 ${keys.count { it.enabled }} key(s) \u00B7 injection ready"
-            else -> "Ready. Start the overlay to show your keys."
+            allReady && running -> "\u2705 Ready \u00B7 ${keys.count { it.enabled }} key(s) active"
+            allReady -> "\u2705 Ready \u00B7 tap Start overlay to show your keys"
+            else -> "\u26A0\uFE0F Setup needed \u2014 follow the steps below"
         }
     }
 
-    private fun onShizukuButton() {
-        when (InputInjector.status(this)) {
-            InputInjector.Status.NOT_INSTALLED -> openShizukuHelp()
-            InputInjector.Status.NOT_RUNNING -> openShizukuApp()
-            InputInjector.Status.NO_PERMISSION -> InputInjector.requestPermission()
-            InputInjector.Status.NOT_BOUND -> InputInjector.bind()
-            InputInjector.Status.READY ->
-                Toast.makeText(this, "Key injection is ready.", Toast.LENGTH_SHORT).show()
-        }
-        binding.shizukuButton.postDelayed({ refreshUi() }, 300)
+    private fun setPrimary(label: String, enabled: Boolean = true, action: () -> Unit) {
+        binding.shizukuButton.text = label
+        binding.shizukuButton.isEnabled = enabled
+        primaryAction = action
     }
 
     private fun openShizukuApp() {
@@ -150,19 +178,20 @@ class MainActivity : AppCompatActivity() {
         if (intent != null) {
             startActivity(intent)
         } else {
-            openShizukuHelp()
+            openInstallShizuku()
         }
     }
 
-    private fun openShizukuHelp() {
+    private fun openInstallShizuku() {
         AlertDialog.Builder(this)
-            .setTitle("Shizuku required")
+            .setTitle("Install Shizuku")
             .setMessage(
                 "ScreenKeys sends key presses to other apps through Shizuku, which grants " +
-                    "shell-level permission without rooting.\n\n" +
-                    "1. Install Shizuku from the Play Store.\n" +
-                    "2. Start it via wireless debugging (no PC needed on Android 11+).\n" +
-                    "3. Come back and grant ScreenKeys permission."
+                    "shell-level access without rooting your phone.\n\n" +
+                    "1. Install Shizuku (free) from the Play Store.\n" +
+                    "2. Open Shizuku and start it via wireless debugging \u2014 no PC needed on " +
+                    "Android 11+.\n" +
+                    "3. Return here; ScreenKeys will walk you through the rest."
             )
             .setPositiveButton("Open Play Store") { _, _ ->
                 runCatching {
@@ -170,6 +199,13 @@ class MainActivity : AppCompatActivity() {
                         Intent(
                             Intent.ACTION_VIEW,
                             Uri.parse("market://details?id=moe.shizuku.privileged.api")
+                        )
+                    )
+                }.onFailure {
+                    startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api")
                         )
                     )
                 }

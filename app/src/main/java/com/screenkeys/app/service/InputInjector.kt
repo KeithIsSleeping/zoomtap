@@ -4,7 +4,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import com.screenkeys.app.BuildConfig
 import com.screenkeys.app.IUserService
 import rikka.shizuku.Shizuku
@@ -19,6 +21,12 @@ object InputInjector {
 
     private const val SHIZUKU_PKG = "moe.shizuku.privileged.api"
     const val PERMISSION_REQUEST_CODE = 4711
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** Invoked on the main thread whenever the bound state changes (connect/disconnect). */
+    @Volatile
+    var onStateChanged: (() -> Unit)? = null
 
     @Volatile
     private var service: IUserService? = null
@@ -41,11 +49,17 @@ object InputInjector {
             service = if (binder != null && binder.pingBinder()) {
                 IUserService.Stub.asInterface(binder)
             } else null
+            notifyStateChanged()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
+            notifyStateChanged()
         }
+    }
+
+    private fun notifyStateChanged() {
+        mainHandler.post { onStateChanged?.invoke() }
     }
 
     /** True if the Shizuku app is installed. */
