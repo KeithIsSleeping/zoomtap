@@ -40,9 +40,17 @@ object KeyEditorDialog {
         "Vol +" to 24, "Vol -" to 25, "Menu" to 82
     )
 
-    fun show(context: Context, original: KeyConfig, onSave: (KeyConfig) -> Unit) {
+    fun show(
+        context: Context,
+        original: KeyConfig,
+        onPreview: (KeyConfig) -> Unit = {},
+        onCancel: () -> Unit = {},
+        onSave: (KeyConfig) -> Unit
+    ) {
         val binding = DialogKeyEditorBinding.inflate(android.view.LayoutInflater.from(context))
         val draft = original.copy()
+
+        fun preview() = onPreview(draft.copy())
 
         // Action type
         val actionLabels = listOf("Send a key (games)", "Type text (text fields)")
@@ -76,6 +84,14 @@ object KeyEditorDialog {
 
         binding.labelInput.setText(draft.label)
         binding.outputInput.setText(draft.outputText)
+        binding.labelInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                draft.label = s?.toString().orEmpty()
+                preview()
+            }
+        })
 
         binding.sizeBar.progress = draft.size
         binding.sizeValue.text = "Button size: ${draft.size}px"
@@ -83,6 +99,7 @@ object KeyEditorDialog {
             val v = max(64, it)
             draft.size = v
             binding.sizeValue.text = "Button size: ${v}px"
+            preview()
         })
 
         binding.textSizeBar.progress = draft.textSize
@@ -91,6 +108,7 @@ object KeyEditorDialog {
             val v = max(8, it)
             draft.textSize = v
             binding.textSizeValue.text = "Text size: ${v}sp"
+            preview()
         })
 
         binding.radiusBar.progress = draft.cornerRadius
@@ -98,12 +116,20 @@ object KeyEditorDialog {
         binding.radiusBar.setOnSeekBarChangeListener(simpleListener {
             draft.cornerRadius = it
             binding.radiusValue.text = "Corner radius: ${it}dp"
+            preview()
         })
 
-        buildSwatches(context, binding.bgColorRow, draft.backgroundColor) { draft.backgroundColor = it }
-        buildSwatches(context, binding.textColorRow, draft.textColor) { draft.textColor = it }
+        buildSwatches(context, binding.bgColorRow, draft.backgroundColor) {
+            draft.backgroundColor = it
+            preview()
+        }
+        buildSwatches(context, binding.textColorRow, draft.textColor) {
+            draft.textColor = it
+            preview()
+        }
 
-        AlertDialog.Builder(context)
+        var committed = false
+        val dialog = AlertDialog.Builder(context)
             .setTitle("Edit key")
             .setView(binding.root)
             .setPositiveButton("Save") { _, _ ->
@@ -115,10 +141,15 @@ object KeyEditorDialog {
                 draft.size = max(64, binding.sizeBar.progress)
                 draft.textSize = max(8, binding.textSizeBar.progress)
                 draft.cornerRadius = binding.radiusBar.progress
+                committed = true
                 onSave(draft)
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        dialog.setOnDismissListener {
+            if (!committed) onCancel()
+        }
+        dialog.show()
     }
 
     private fun buildSwatches(

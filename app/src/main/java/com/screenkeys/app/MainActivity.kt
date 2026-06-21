@@ -254,11 +254,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun editKey(key: KeyConfig) {
-        KeyEditorDialog.show(this, key) { saved ->
-            KeyStore.upsert(this, saved)
-            refreshServiceIfRunning()
-            refreshUi()
-        }
+        KeyEditorDialog.show(
+            context = this,
+            original = key,
+            onPreview = { preview -> OverlayService.preview(preview) },
+            onCancel = { OverlayService.preview(key) },
+            onSave = { saved ->
+                KeyStore.upsert(this, saved)
+                refreshServiceIfRunning()
+                refreshUi()
+            }
+        )
     }
 
     private fun confirmDelete(key: KeyConfig) {

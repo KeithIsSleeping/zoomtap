@@ -47,6 +47,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         isRunning = true
+        instance = this
         startInForeground()
         InputInjector.bind()
         addControlHandle()
@@ -71,6 +72,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         controlHandle?.let { runCatching { wm.removeView(it) } }
         controlHandle = null
         isRunning = false
+        if (instance === this) instance = null
         super.onDestroy()
     }
 
@@ -110,6 +112,23 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onConfigChanged(view: OverlayKeyView, config: KeyConfig) {
         KeyStore.upsert(this, config)
+    }
+
+    /**
+     * Applies an in-memory preview of [config] to the matching live key view without persisting,
+     * so edits in the app are reflected on the overlay immediately. No-op if the key isn't shown.
+     */
+    private fun applyPreview(config: KeyConfig) {
+        val view = keyViews.firstOrNull { it.config.id == config.id } ?: return
+        view.config = config.copy()
+        view.params?.let { lp ->
+            lp.width = config.size
+            lp.height = config.size
+            lp.x = config.x
+            lp.y = config.y
+            runCatching { wm.updateViewLayout(view, lp) }
+        }
+        view.applyConfig()
     }
 
     override fun onKeyPressed(config: KeyConfig) {
@@ -293,6 +312,14 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     companion object {
         @Volatile
         var isRunning = false
+
+        @Volatile
+        private var instance: OverlayService? = null
+
+        /** Live-preview [config] on the overlay (in place, not persisted). */
+        fun preview(config: KeyConfig) {
+            instance?.applyPreview(config)
+        }
 
         const val CHANNEL_ID = "screenkeys_overlay"
         const val NOTIF_ID = 42
