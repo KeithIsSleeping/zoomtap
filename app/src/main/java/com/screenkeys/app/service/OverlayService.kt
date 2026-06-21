@@ -1,0 +1,307 @@
+package com.screenkeys.app.service
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.IBinder
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import com.screenkeys.app.MainActivity
+import com.screenkeys.app.R
+import com.screenkeys.app.data.KeyStore
+import com.screenkeys.app.model.KeyConfig
+import com.screenkeys.app.widget.OverlayKeyView
+import kotlin.math.abs
+
+/**
+ * Foreground service that renders the on-screen keys and a floating control handle on top of
+ * every other app. Receives commands through intent actions (see companion constants).
+ */
+@SuppressLint("ClickableViewAccessibility")
+class OverlayService : Service(), OverlayKeyView.Listener {
+
+    private lateinit var wm: WindowManager
+    private val keyViews = mutableListOf<OverlayKeyView>()
+    private var controlHandle: TextView? = null
+    private var editMode = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        isRunning = true
+        startInForeground()
+        addControlHandle()
+        reloadKeys()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_REFRESH -> reloadKeys()
+            ACTION_TOGGLE_EDIT -> setEditMode(!editMode)
+            ACTION_OPEN -> openApp()
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        removeAllKeyViews()
+        controlHandle?.let { runCatching { wm.removeView(it) } }
+        controlHandle = null
+        isRunning = false
+        super.onDestroy()
+    }
+
+    // --- Keys -----------------------------------------------------------------
+
+    private fun reloadKeys() {
+        removeAllKeyViews()
+        KeyStore.load(this).filter { it.enabled }.forEach { addKeyView(it) }
+        setEditMode(editMode)
+    }
+
+    private fun addKeyView(config: KeyConfig) {
+        val view = OverlayKeyView(this, config)
+        val lp = WindowManager.LayoutParams(
+            config.size,
+            config.size,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = config.x
+            y = config.y
+        }
+        view.attach(wm, lp)
+        view.listener = this
+        view.editMode = editMode
+        runCatching { wm.addView(view, lp) }
+        keyViews.add(view)
+    }
+
+    private fun removeAllKeyViews() {
+        keyViews.forEach { runCatching { wm.removeView(it) } }
+        keyViews.clear()
+    }
+
+    override fun onConfigChanged(view: OverlayKeyView, config: KeyConfig) {
+        KeyStore.upsert(this, config)
+    }
+
+    override fun onKeyPressed(config: KeyConfig) {
+        sendBroadcast(Intent(ACTION_KEY_PRESSED).apply {
+            setPackage(packageName)
+            putExtra(EXTRA_KEY_ID, config.id)
+            putExtra(EXTRA_KEY_LABEL, config.label)
+        })
+    }
+
+    // --- Edit mode + control handle ------------------------------------------
+
+    private fun setEditMode(enabled: Boolean) {
+        editMode = enabled
+        keyViews.forEach { it.editMode = enabled }
+        controlHandle?.let { styleHandle(it) }
+        updateNotification()
+    }
+
+    private fun addControlHandle() {
+        val handle = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+        }
+        styleHandle(handle)
+
+        val size = (56 * resources.displayMetrics.density).toInt()
+        val lp = WindowManager.LayoutParams(
+            size, size,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (16 * resources.displayMetrics.density).toInt()
+            y = (120 * resources.displayMetrics.density).toInt()
+        }
+
+        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                setEditMode(!editMode)
+                return true
+            }
+
+            override fun onLongPress(e: MotionEvent) {
+                openApp()
+            }
+        })
+
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        var dragging = false
+        val slop = (8 * resources.displayMetrics.density)
+
+        handle.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    startX = lp.x
+                    startY = lp.y
+                    dragging = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (abs(dx) > slop || abs(dy) > slop) dragging = true
+                    if (dragging) {
+                        lp.x = startX + dx.toInt()
+                        lp.y = startY + dy.toInt()
+                        runCatching { wm.updateViewLayout(handle, lp) }
+                    }
+                }
+            }
+            gestures.onTouchEvent(event)
+            true
+        }
+
+        controlHandle = handle
+        runCatching { wm.addView(handle, lp) }
+    }
+
+    private fun styleHandle(handle: TextView) {
+        handle.text = if (editMode) "\u2713" else "\u270E"
+        handle.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (editMode) 0xFF4CAF50.toInt() else 0xCC3F51B5.toInt())
+            setStroke((2 * resources.displayMetrics.density).toInt(), 0xFFFFFFFF.toInt())
+        }
+    }
+
+    private fun openApp() {
+        val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        startActivity(intent)
+    }
+
+    // --- Notification ---------------------------------------------------------
+
+    private fun overlayType(): Int =
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+
+    private fun startInForeground() {
+        createChannel()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIF_ID,
+                buildNotification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(NOTIF_ID, buildNotification())
+        }
+    }
+
+    private fun updateNotification() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIF_ID, buildNotification())
+    }
+
+    private fun createChannel() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.overlay_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        )
+        nm.createNotificationChannel(channel)
+    }
+
+    private fun action(actionName: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, OverlayService::class.java).setAction(actionName)
+        return PendingIntent.getService(
+            this, requestCode, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildNotification(): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this, 100,
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val editLabel = if (editMode) R.string.action_done else R.string.action_edit
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(getString(R.string.notification_title))
+            .setContentText(getString(R.string.notification_text))
+            .setOngoing(true)
+            .setContentIntent(openIntent)
+            .addAction(0, getString(editLabel), action(ACTION_TOGGLE_EDIT, 1))
+            .addAction(0, getString(R.string.action_open), action(ACTION_OPEN, 2))
+            .addAction(0, getString(R.string.action_stop), action(ACTION_STOP, 3))
+            .build()
+    }
+
+    companion object {
+        @Volatile
+        var isRunning = false
+
+        const val CHANNEL_ID = "screenkeys_overlay"
+        const val NOTIF_ID = 42
+
+        const val ACTION_REFRESH = "com.screenkeys.app.REFRESH"
+        const val ACTION_TOGGLE_EDIT = "com.screenkeys.app.TOGGLE_EDIT"
+        const val ACTION_OPEN = "com.screenkeys.app.OPEN"
+        const val ACTION_STOP = "com.screenkeys.app.STOP"
+
+        const val ACTION_KEY_PRESSED = "com.screenkeys.app.KEY_PRESSED"
+        const val EXTRA_KEY_ID = "key_id"
+        const val EXTRA_KEY_LABEL = "key_label"
+
+        fun start(context: Context) {
+            context.startForegroundService(
+                Intent(context, OverlayService::class.java)
+            )
+        }
+
+        fun refresh(context: Context) {
+            context.startService(
+                Intent(context, OverlayService::class.java).setAction(ACTION_REFRESH)
+            )
+        }
+
+        fun stop(context: Context) {
+            context.startService(
+                Intent(context, OverlayService::class.java).setAction(ACTION_STOP)
+            )
+        }
+    }
+}
