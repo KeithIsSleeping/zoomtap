@@ -31,6 +31,7 @@ object KeyEditorDialog {
         val draft = original.copy()
 
         binding.labelInput.setText(draft.label)
+        binding.outputInput.setText(draft.outputText)
 
         binding.sizeBar.progress = draft.size
         binding.sizeValue.text = "Button size: ${draft.size}px"
@@ -63,6 +64,7 @@ object KeyEditorDialog {
             .setView(binding.root)
             .setPositiveButton("Save") { _, _ ->
                 draft.label = binding.labelInput.text.toString()
+                draft.outputText = binding.outputInput.text.toString()
                 draft.size = max(64, binding.sizeBar.progress)
                 draft.textSize = max(8, binding.textSizeBar.progress)
                 draft.cornerRadius = binding.radiusBar.progress

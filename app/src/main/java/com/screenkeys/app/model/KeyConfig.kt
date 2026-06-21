@@ -12,6 +12,7 @@ import java.util.UUID
 data class KeyConfig(
     val id: String = UUID.randomUUID().toString(),
     var label: String = "Key",
+    var outputText: String = "",
     var x: Int = 100,
     var y: Int = 300,
     var size: Int = 160,
@@ -24,6 +25,7 @@ data class KeyConfig(
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("label", label)
+        put("outputText", outputText)
         put("x", x)
         put("y", y)
         put("size", size)
@@ -38,6 +40,7 @@ data class KeyConfig(
         fun fromJson(o: JSONObject): KeyConfig = KeyConfig(
             id = o.optString("id", UUID.randomUUID().toString()),
             label = o.optString("label", "Key"),
+            outputText = o.optString("outputText", ""),
             x = o.optInt("x", 100),
             y = o.optInt("y", 300),
             size = o.optInt("size", 160),

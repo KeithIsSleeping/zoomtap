@@ -22,6 +22,19 @@
             android:maxLength="12" />
 
         <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingTop="12dp"
+            android:text="Text to type" />
+
+        <EditText
+            android:id="@+id/outputInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="textMultiLine|textCapSentences"
+            android:hint="Defaults to the label" />
+
+        <TextView
             android:id="@+id/sizeValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

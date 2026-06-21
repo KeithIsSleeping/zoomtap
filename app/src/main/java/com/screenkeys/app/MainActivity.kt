@@ -56,6 +56,9 @@ class MainActivity : AppCompatActivity() {
 
         binding.permissionButton.setOnClickListener { requestOverlayPermission() }
         binding.serviceButton.setOnClickListener { toggleService() }
+        binding.accessibilityButton.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
         binding.addButton.setOnClickListener { addKey() }
         binding.editModeButton.setOnClickListener { toggleEditMode() }
 
@@ -83,10 +86,16 @@ class MainActivity : AppCompatActivity() {
         binding.emptyText.visibility =
             if (keys.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
 
+        val typingOn = com.screenkeys.app.service.TypingAccessibilityService.isEnabled(this)
+        binding.accessibilityButton.text =
+            if (typingOn) "Typing enabled \u2713 (tap to manage)"
+            else "Enable typing (accessibility)"
+
         binding.statusText.text = when {
             !canOverlay -> "Overlay permission required."
-            running -> "Overlay is running. ${keys.count { it.enabled }} key(s) on screen."
-            else -> "Overlay is stopped."
+            running -> "Overlay running \u00B7 ${keys.count { it.enabled }} key(s) \u00B7 " +
+                if (typingOn) "typing on" else "typing off"
+            else -> "Overlay is stopped." + if (!typingOn) " Enable typing to type into apps." else ""
         }
     }
 

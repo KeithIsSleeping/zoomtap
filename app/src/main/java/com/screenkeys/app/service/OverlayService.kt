@@ -20,6 +20,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.screenkeys.app.MainActivity
 import com.screenkeys.app.R
@@ -111,6 +112,16 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     override fun onKeyPressed(config: KeyConfig) {
+        val text = config.outputText.ifBlank { config.label }
+        val typed = TypingAccessibilityService.instance?.typeText(text) ?: false
+        if (!typed) {
+            val msg = if (TypingAccessibilityService.isEnabled(this)) {
+                "Tap a text field first"
+            } else {
+                "Enable ScreenKeys typing in the app to type text"
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
         sendBroadcast(Intent(ACTION_KEY_PRESSED).apply {
             setPackage(packageName)
             putExtra(EXTRA_KEY_ID, config.id)

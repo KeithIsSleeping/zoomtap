@@ -7,4 +7,6 @@
     <string name="action_done">Done</string>
     <string name="action_open">Open</string>
     <string name="action_stop">Stop</string>
+    <string name="accessibility_label">ScreenKeys typing</string>
+    <string name="accessibility_desc">Lets ScreenKeys type a key\u2019s text into the focused text field of any app. Only used when you press a key; no content is collected or shared.</string>
 </resources>

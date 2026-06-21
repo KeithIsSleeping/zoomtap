@@ -24,6 +24,12 @@
         android:layout_height="wrap_content"
         android:text="Start overlay" />
 
+    <Button
+        android:id="@+id/accessibilityButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Enable typing (accessibility)" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
