@@ -129,35 +129,41 @@ class MainActivity : AppCompatActivity() {
         val bound = InputInjector.isReady()
         val allReady = bound && canOverlay
 
-        // Live checklist
-        fun mark(done: Boolean) = if (done) "\u2705" else "\u2B1C"
-        binding.setupStepsText.text = listOf(
-            "${mark(installed)}  1. Install Shizuku",
-            "${mark(shizukuRunning)}  2. Start Shizuku service",
-            "${mark(authorized && bound)}  3. Authorize ScreenKeys",
-            "${mark(canOverlay)}  4. Allow display over other apps"
-        ).joinToString("\n")
+        // Hide the whole setup card once everything is in place; it reappears automatically
+        // whenever a step regresses (e.g. Shizuku stops after a reboot).
+        binding.setupCard.visibility =
+            if (allReady) android.view.View.GONE else android.view.View.VISIBLE
 
-        // Primary call-to-action drives whatever step is next
-        when {
-            !installed -> setPrimary("Install Shizuku") { openInstallShizuku() }
-            !shizukuRunning -> setPrimary("Start Shizuku") { openShizukuApp() }
-            !authorized -> setPrimary("Authorize ScreenKeys") { InputInjector.requestPermission() }
-            !bound -> setPrimary("Connecting to Shizuku\u2026", enabled = false) {}
-            !canOverlay -> setPrimary("Allow display over other apps") { requestOverlayPermission() }
-            else -> setPrimary("Restart Shizuku", enabled = true) { openShizukuApp() }
-        }
+        if (!allReady) {
+            // Live checklist
+            fun mark(done: Boolean) = if (done) "\u2705" else "\u2B1C"
+            binding.setupStepsText.text = listOf(
+                "${mark(installed)}  1. Install Shizuku",
+                "${mark(shizukuRunning)}  2. Start Shizuku service",
+                "${mark(authorized && bound)}  3. Authorize ScreenKeys",
+                "${mark(canOverlay)}  4. Allow display over other apps"
+            ).joinToString("\n")
 
-        // Reboot guidance — only relevant once Shizuku is installed
-        binding.rebootHintText.visibility =
-            if (installed) android.view.View.VISIBLE else android.view.View.GONE
-        binding.rebootHintText.text = if (!shizukuRunning && installed) {
-            "\u26A0\uFE0F Shizuku isn't running. It stops every time you restart your phone. " +
-                "Tap \u201CStart Shizuku\u201D, then in Shizuku tap Start (via wireless debugging) \u2014 " +
-                "about 15 seconds, no computer needed."
-        } else {
-            "\u2139\uFE0F Heads up: Shizuku turns off when you restart your phone. If your keys stop " +
-                "working after a reboot, come back here and tap \u201CRestart Shizuku\u201D."
+            // Primary call-to-action drives whatever step is next
+            when {
+                !installed -> setPrimary("Install Shizuku") { openInstallShizuku() }
+                !shizukuRunning -> setPrimary("Start Shizuku") { openShizukuApp() }
+                !authorized -> setPrimary("Authorize ScreenKeys") { InputInjector.requestPermission() }
+                !bound -> setPrimary("Connecting to Shizuku\u2026", enabled = false) {}
+                !canOverlay -> setPrimary("Allow display over other apps") { requestOverlayPermission() }
+            }
+
+            // Reboot guidance — only relevant once Shizuku is installed
+            binding.rebootHintText.visibility =
+                if (installed) android.view.View.VISIBLE else android.view.View.GONE
+            binding.rebootHintText.text = if (!shizukuRunning && installed) {
+                "\u26A0\uFE0F Shizuku isn't running. It stops every time you restart your phone. " +
+                    "Tap \u201CStart Shizuku\u201D, then in Shizuku tap Start (via wireless debugging) \u2014 " +
+                    "about 15 seconds, no computer needed."
+            } else {
+                "\u2139\uFE0F Heads up: Shizuku turns off when you restart your phone. If your keys stop " +
+                    "working afterward, reopen ScreenKeys and tap \u201CStart Shizuku\u201D."
+            }
         }
 
         binding.statusText.text = when {
