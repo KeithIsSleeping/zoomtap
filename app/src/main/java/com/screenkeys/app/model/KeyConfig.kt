@@ -10,13 +10,12 @@ import java.util.UUID
  * to the top-left of the screen. [size] is the side length of the (square) key in pixels.
  */
 /** What a key does when tapped. */
-enum class ActionType { KEYCODE, TEXT }
+enum class ActionType { TAP, TEXT }
 
 data class KeyConfig(
     val id: String = UUID.randomUUID().toString(),
     var label: String = "Key",
-    var actionType: ActionType = ActionType.KEYCODE,
-    var keyCode: Int = 10, // KEYCODE_3
+    var actionType: ActionType = ActionType.TAP,
     var outputText: String = "",
     var x: Int = 100,
     var y: Int = 300,
@@ -31,7 +30,6 @@ data class KeyConfig(
         put("id", id)
         put("label", label)
         put("actionType", actionType.name)
-        put("keyCode", keyCode)
         put("outputText", outputText)
         put("x", x)
         put("y", y)
@@ -47,10 +45,7 @@ data class KeyConfig(
         fun fromJson(o: JSONObject): KeyConfig = KeyConfig(
             id = o.optString("id", UUID.randomUUID().toString()),
             label = o.optString("label", "Key"),
-            actionType = runCatching {
-                ActionType.valueOf(o.optString("actionType", ActionType.KEYCODE.name))
-            }.getOrDefault(ActionType.KEYCODE),
-            keyCode = o.optInt("keyCode", 10),
+            actionType = parseActionType(o.optString("actionType", ActionType.TAP.name)),
             outputText = o.optString("outputText", ""),
             x = o.optInt("x", 100),
             y = o.optInt("y", 300),
@@ -61,5 +56,11 @@ data class KeyConfig(
             cornerRadius = o.optInt("cornerRadius", 24),
             textSize = o.optInt("textSize", 18)
         )
+
+        // Keys saved before the Accessibility pivot used a KEYCODE action; map those to TAP.
+        private fun parseActionType(raw: String): ActionType = when (raw) {
+            ActionType.TEXT.name -> ActionType.TEXT
+            else -> ActionType.TAP
+        }
     }
 }

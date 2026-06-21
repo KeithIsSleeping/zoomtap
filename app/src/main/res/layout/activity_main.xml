@@ -37,14 +37,14 @@
             android:text="" />
 
         <Button
-            android:id="@+id/shizukuButton"
+            android:id="@+id/primaryButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Set up Shizuku" />
+            android:text="Enable ScreenKeys access" />
 
         <TextView
-            android:id="@+id/rebootHintText"
+            android:id="@+id/hintText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="8dp"

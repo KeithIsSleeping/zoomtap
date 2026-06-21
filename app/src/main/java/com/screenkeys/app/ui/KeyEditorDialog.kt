@@ -28,17 +28,7 @@ object KeyEditorDialog {
         0xFFFFFFFF.toInt()  // white
     )
 
-    // Common key events. Pair of (display name, Android keycode).
-    private val KEY_CHOICES = listOf(
-        "0" to 7, "1" to 8, "2" to 9, "3" to 10, "4" to 11,
-        "5" to 12, "6" to 13, "7" to 14, "8" to 15, "9" to 16,
-        "Enter" to 66, "Space" to 62, "Tab" to 61, "Back" to 4,
-        "Esc" to 111, "Delete" to 67,
-        "Up" to 19, "Down" to 20, "Left" to 21, "Right" to 22,
-        "A" to 29, "B" to 30, "C" to 31, "D" to 32, "E" to 33,
-        "F" to 34, "S" to 47, "W" to 51,
-        "Vol +" to 24, "Vol -" to 25, "Menu" to 82
-    )
+    // Action labels for the type spinner are defined inline in show().
 
     fun show(
         context: Context,
@@ -54,26 +44,17 @@ object KeyEditorDialog {
         fun preview() = onPreview(draft.copy())
 
         // Action type
-        val actionLabels = listOf("Send a key (games)", "Type text (text fields)")
+        val actionLabels = listOf("Tap the screen", "Type text")
         binding.actionTypeSpinner.adapter = ArrayAdapter(
             context, android.R.layout.simple_spinner_dropdown_item, actionLabels
         )
         binding.actionTypeSpinner.setSelection(if (draft.actionType == ActionType.TEXT) 1 else 0)
 
-        // Keycode picker
-        val keyLabels = KEY_CHOICES.map { it.first }
-        binding.keyCodeSpinner.adapter = ArrayAdapter(
-            context, android.R.layout.simple_spinner_dropdown_item, keyLabels
-        )
-        val keyIndex = KEY_CHOICES.indexOfFirst { it.second == draft.keyCode }.coerceAtLeast(0)
-        binding.keyCodeSpinner.setSelection(keyIndex)
-
         fun applyActionVisibility() {
-            val isKeycode = binding.actionTypeSpinner.selectedItemPosition == 0
-            binding.keyCodeLabel.visibility = if (isKeycode) View.VISIBLE else View.GONE
-            binding.keyCodeSpinner.visibility = if (isKeycode) View.VISIBLE else View.GONE
-            binding.outputLabel.visibility = if (isKeycode) View.GONE else View.VISIBLE
-            binding.outputInput.visibility = if (isKeycode) View.GONE else View.VISIBLE
+            val isTap = binding.actionTypeSpinner.selectedItemPosition == 0
+            binding.tapHint.visibility = if (isTap) View.VISIBLE else View.GONE
+            binding.outputLabel.visibility = if (isTap) View.GONE else View.VISIBLE
+            binding.outputInput.visibility = if (isTap) View.GONE else View.VISIBLE
         }
         binding.actionTypeSpinner.onItemSelectedListener =
             object : android.widget.AdapterView.OnItemSelectedListener {
@@ -126,8 +107,7 @@ object KeyEditorDialog {
             .setView(binding.root)
             .setPositiveButton("Save") { _, _ ->
                 draft.actionType = if (binding.actionTypeSpinner.selectedItemPosition == 1)
-                    ActionType.TEXT else ActionType.KEYCODE
-                draft.keyCode = KEY_CHOICES[binding.keyCodeSpinner.selectedItemPosition].second
+                    ActionType.TEXT else ActionType.TAP
                 draft.label = binding.labelInput.text.toString()
                 draft.outputText = binding.outputInput.text.toString()
                 draft.textSize = max(8, binding.textSizeBar.progress)

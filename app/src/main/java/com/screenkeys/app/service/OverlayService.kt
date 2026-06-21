@@ -28,6 +28,7 @@ import androidx.core.app.NotificationCompat
 import com.screenkeys.app.MainActivity
 import com.screenkeys.app.R
 import com.screenkeys.app.data.KeyStore
+import com.screenkeys.app.model.ActionType
 import com.screenkeys.app.model.KeyConfig
 import com.screenkeys.app.widget.OverlayKeyView
 import kotlin.math.abs
@@ -46,6 +47,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var controlHandle: TextView? = null
     private var controlHandleParams: WindowManager.LayoutParams? = null
     private var editMode = false
+    private var injecting = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -55,7 +57,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         isRunning = true
         instance = this
         startInForeground()
-        InputInjector.bind()
         addControlHandle()
         reloadKeys()
         pendingEdit?.let {
@@ -99,6 +100,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // --- Keys -----------------------------------------------------------------
 
     private fun reloadKeys() {
+        injecting = false
         removeAllKeyViews()
         KeyStore.load(this).filter { it.enabled }.forEach { addKeyView(it) }
         setEditMode(editMode)
@@ -218,29 +220,55 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     override fun onKeyPressed(config: KeyConfig) {
-        InputInjector.bind()
-        val ok = when (config.actionType) {
-            com.screenkeys.app.model.ActionType.KEYCODE -> InputInjector.injectKey(config.keyCode)
-            com.screenkeys.app.model.ActionType.TEXT -> {
-                val text = config.outputText.ifBlank { config.label }
-                InputInjector.injectText(text)
-            }
-        }
-        if (!ok) {
-            val msg = when (InputInjector.status(this)) {
-                InputInjector.Status.NOT_INSTALLED -> "Install Shizuku to enable key injection"
-                InputInjector.Status.NOT_RUNNING -> "Start Shizuku, then reopen ScreenKeys"
-                InputInjector.Status.NO_PERMISSION -> "Grant Shizuku permission in the app"
-                InputInjector.Status.NOT_BOUND -> "Connecting to Shizuku, try again"
-                InputInjector.Status.READY -> "Injection failed"
-            }
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        when (config.actionType) {
+            ActionType.TAP -> performTap(config)
+            ActionType.TEXT -> performType(config)
         }
         sendBroadcast(Intent(ACTION_KEY_PRESSED).apply {
             setPackage(packageName)
             putExtra(EXTRA_KEY_ID, config.id)
             putExtra(EXTRA_KEY_LABEL, config.label)
         })
+    }
+
+    private fun performType(config: KeyConfig) {
+        val service = KeyAccessibilityService.instance
+        if (service == null) {
+            Toast.makeText(this, "Enable ScreenKeys accessibility in Settings", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val text = config.outputText.ifBlank { config.label }
+        if (!service.typeText(text)) {
+            Toast.makeText(this, "Tap a text field first, then press the key", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * Injects a tap at the button's own location. The button window is briefly made
+     * non-touchable so the synthetic tap falls through to whatever app is beneath it.
+     */
+    private fun performTap(config: KeyConfig) {
+        val service = KeyAccessibilityService.instance
+        if (service == null) {
+            Toast.makeText(this, "Enable ScreenKeys accessibility in Settings", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (injecting) return
+        val view = keyViews.firstOrNull { it.config.id == config.id } ?: return
+        val lp = view.params ?: return
+        injecting = true
+        val cx = (lp.x + lp.width / 2).toFloat()
+        val cy = (lp.y + lp.height / 2).toFloat()
+        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        runCatching { wm.updateViewLayout(view, lp) }
+        view.postDelayed({
+            service.tap(cx, cy)
+            view.postDelayed({
+                lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                runCatching { wm.updateViewLayout(view, lp) }
+                injecting = false
+            }, 90)
+        }, 35)
     }
 
     // --- Edit mode + control handle ------------------------------------------
