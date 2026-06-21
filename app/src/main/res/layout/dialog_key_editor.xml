@@ -59,23 +59,10 @@
             android:hint="Defaults to the label" />
 
         <TextView
-            android:id="@+id/sizeValue"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingTop="12dp"
-            android:text="Button size" />
-
-        <SeekBar
-            android:id="@+id/sizeBar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="600" />
-
-        <TextView
             android:id="@+id/textSizeValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:paddingTop="8dp"
+            android:paddingTop="12dp"
             android:text="Text size" />
 
         <SeekBar

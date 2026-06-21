@@ -93,15 +93,6 @@ object KeyEditorDialog {
             }
         })
 
-        binding.sizeBar.progress = draft.size
-        binding.sizeValue.text = "Button size: ${draft.size}px"
-        binding.sizeBar.setOnSeekBarChangeListener(simpleListener {
-            val v = max(64, it)
-            draft.size = v
-            binding.sizeValue.text = "Button size: ${v}px"
-            preview()
-        })
-
         binding.textSizeBar.progress = draft.textSize
         binding.textSizeValue.text = "Text size: ${draft.textSize}sp"
         binding.textSizeBar.setOnSeekBarChangeListener(simpleListener {
@@ -138,7 +129,6 @@ object KeyEditorDialog {
                 draft.keyCode = KEY_CHOICES[binding.keyCodeSpinner.selectedItemPosition].second
                 draft.label = binding.labelInput.text.toString()
                 draft.outputText = binding.outputInput.text.toString()
-                draft.size = max(64, binding.sizeBar.progress)
                 draft.textSize = max(8, binding.textSizeBar.progress)
                 draft.cornerRadius = binding.radiusBar.progress
                 committed = true

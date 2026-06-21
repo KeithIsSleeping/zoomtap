@@ -260,7 +260,10 @@ class MainActivity : AppCompatActivity() {
             onPreview = { preview -> OverlayService.preview(preview) },
             onCancel = { OverlayService.preview(key) },
             onSave = { saved ->
-                KeyStore.upsert(this, saved)
+                val current = KeyStore.load(this).firstOrNull { it.id == saved.id }
+                val merged = if (current != null)
+                    saved.copy(x = current.x, y = current.y, size = current.size) else saved
+                KeyStore.upsert(this, merged)
                 refreshServiceIfRunning()
                 refreshUi()
             }

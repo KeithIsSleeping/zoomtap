@@ -116,18 +116,16 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     /**
      * Applies an in-memory preview of [config] to the matching live key view without persisting,
-     * so edits in the app are reflected on the overlay immediately. No-op if the key isn't shown.
+     * so visual edits in the app are reflected on the overlay immediately. The key's on-screen
+     * position and size are owned by the overlay (drag to move, corner-drag to resize) and are
+     * never overridden here, so any geometry the user sets is always respected. No-op if the key
+     * isn't shown.
      */
     private fun applyPreview(config: KeyConfig) {
         val view = keyViews.firstOrNull { it.config.id == config.id } ?: return
-        view.config = config.copy()
-        view.params?.let { lp ->
-            lp.width = config.size
-            lp.height = config.size
-            lp.x = config.x
-            lp.y = config.y
-            runCatching { wm.updateViewLayout(view, lp) }
-        }
+        val lp = view.params
+        val preserved = if (lp != null) config.copy(x = lp.x, y = lp.y, size = lp.width) else config.copy()
+        view.config = preserved
         view.applyConfig()
     }
 
