@@ -56,6 +56,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var recordBar: View? = null
     private var captureLayer: View? = null
 
+    private val targetMarkers = mutableListOf<View>()
+    private var editToolbar: View? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -95,11 +98,17 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         // overlay into the new bounds so keys saved in one orientation aren't left off-screen in
         // another. The control handle is posted as well to catch the settled display metrics.
         relayoutWithinBounds()
-        controlHandle?.post { relayoutWithinBounds() }
+        controlHandle?.post {
+            relayoutWithinBounds()
+            refreshTargetMarkers()
+        }
     }
 
     override fun onDestroy() {
         cleanupRecordViews()
+        removeTargetMarkers()
+        editToolbar?.let { runCatching { wm.removeView(it) } }
+        editToolbar = null
         removeAllKeyViews()
         controlHandle?.let { runCatching { wm.removeView(it) } }
         controlHandle = null
@@ -408,7 +417,158 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         editMode = enabled
         keyViews.forEach { it.editMode = enabled }
         controlHandle?.let { styleHandle(it) }
+        refreshTargetMarkers()
+        refreshEditToolbar()
         updateNotification()
+    }
+
+    // --- In-overlay editing: target crosshairs + add toolbar -----------------
+
+    private fun refreshTargetMarkers() {
+        removeTargetMarkers()
+        if (!editMode) return
+        keyViews.filter { it.config.actionType == ActionType.TAP }.forEach { addTargetMarker(it) }
+    }
+
+    private fun removeTargetMarkers() {
+        targetMarkers.forEach { runCatching { wm.removeView(it) } }
+        targetMarkers.clear()
+    }
+
+    private fun addTargetMarker(keyView: OverlayKeyView) {
+        val config = keyView.config
+        val density = resources.displayMetrics.density
+        val size = (56 * density).toInt()
+        val keyLp = keyView.params
+
+        val marker = TextView(this).apply {
+            text = "\u2316\n${config.label}"
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xCCFF5722.toInt())
+                setStroke((2 * density).toInt(), 0xFFFFFFFF.toInt())
+            }
+        }
+
+        val (sw, sh) = screenSize()
+        val centerX = if (config.targetX >= 0) config.targetX
+            else (keyLp?.let { it.x + it.width / 2 } ?: config.x)
+        val centerY = if (config.targetY >= 0) config.targetY
+            else (keyLp?.let { it.y + it.height + size } ?: (config.y + config.size + size))
+
+        val lp = WindowManager.LayoutParams(
+            size, size,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (centerX - size / 2).coerceIn(0, max(0, sw - size))
+            y = (centerY - size / 2).coerceIn(0, max(0, sh - size))
+        }
+
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        var moved = false
+        val slop = 8 * density
+        marker.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX; downY = event.rawY
+                    startX = lp.x; startY = lp.y; moved = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (abs(dx) > slop || abs(dy) > slop) moved = true
+                    if (moved) {
+                        lp.x = startX + dx.toInt()
+                        lp.y = startY + dy.toInt()
+                        runCatching { wm.updateViewLayout(marker, lp) }
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (moved) {
+                        config.targetX = lp.x + size / 2
+                        config.targetY = lp.y + size / 2
+                        KeyStore.upsert(this, config)
+                    }
+                }
+            }
+            true
+        }
+
+        targetMarkers.add(marker)
+        runCatching { wm.addView(marker, lp) }
+    }
+
+    private fun refreshEditToolbar() {
+        if (editMode) {
+            if (editToolbar == null) addEditToolbar()
+        } else {
+            editToolbar?.let { runCatching { wm.removeView(it) } }
+            editToolbar = null
+        }
+    }
+
+    private fun addEditToolbar() {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(0xEE1A1A1A.toInt())
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        val add = Button(this).apply {
+            text = "\u2795 Add button"
+            setOnClickListener { addKeyFromOverlay() }
+        }
+        val done = Button(this).apply {
+            text = "\u2713 Done"
+            setOnClickListener { setEditMode(false) }
+        }
+        bar.addView(add)
+        bar.addView(done)
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(40)
+        }
+
+        editToolbar = bar
+        runCatching { wm.addView(bar, lp) }
+    }
+
+    private fun addKeyFromOverlay() {
+        val (sw, sh) = screenSize()
+        val size = 160
+        val key = KeyConfig(
+            label = "New",
+            actionType = ActionType.TAP,
+            x = sw / 2 - size / 2,
+            y = sh / 2 - size / 2,
+            size = size,
+            enabled = true
+        )
+        KeyStore.upsert(this, key)
+        reloadKeys()
+        Toast.makeText(this, "Button added \u2014 drag it and its \u2316 target into place", Toast.LENGTH_SHORT).show()
     }
 
     private fun addControlHandle() {
