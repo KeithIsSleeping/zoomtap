@@ -1,0 +1,108 @@
+package com.screenkeys.app.widget
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.view.View
+
+/**
+ * A draggable crosshair that marks the exact point a Tap button will click. The view's centre is
+ * the target pixel: a transparent (outline-only) ring keeps the underlying content visible, with
+ * short ticks and a centre dot pinpointing the spot. The crosshair is tinted to match its button so
+ * it's obvious which target belongs to which button, and the label sits in a pill below the centre
+ * so it never covers the point.
+ *
+ * @param tint the button's background colour, forced opaque for clarity.
+ */
+@SuppressLint("ViewConstructor")
+class TargetCrosshairView(
+    context: Context,
+    private val label: String,
+    tint: Int
+) : View(context) {
+
+    private val density = resources.displayMetrics.density
+    private fun dp(v: Float) = v * density
+
+    private val color = tint or 0xFF000000.toInt()
+
+    private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0x99000000.toInt()
+        strokeWidth = dp(3.5f)
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = this@TargetCrosshairView.color
+        strokeWidth = dp(2f)
+    }
+    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = this@TargetCrosshairView.color
+        strokeWidth = dp(2f)
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val dotOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0x99000000.toInt()
+    }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = this@TargetCrosshairView.color
+    }
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = dp(11f)
+        textAlign = Paint.Align.CENTER
+    }
+    private val labelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = this@TargetCrosshairView.color
+        style = Paint.Style.FILL
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val ring = dp(13f)
+        val tickOuter = dp(20f)
+
+        // Transparent ring around the target (outline only, so the spot stays visible)
+        canvas.drawCircle(cx, cy, ring, outlinePaint)
+        canvas.drawCircle(cx, cy, ring, ringPaint)
+
+        // Short ticks reaching outward from the ring on each axis
+        drawTick(canvas, cx, cy - ring, cx, cy - tickOuter)
+        drawTick(canvas, cx, cy + ring, cx, cy + tickOuter)
+        drawTick(canvas, cx - ring, cy, cx - tickOuter, cy)
+        drawTick(canvas, cx + ring, cy, cx + tickOuter, cy)
+
+        // Centre dot marks the exact target pixel
+        canvas.drawCircle(cx, cy, dp(2.5f), dotOutlinePaint)
+        canvas.drawCircle(cx, cy, dp(1.5f), dotPaint)
+
+        // Label pill, offset below the centre so it never obscures the point
+        if (label.isNotBlank()) {
+            val tw = labelPaint.measureText(label)
+            val padH = dp(6f)
+            val padV = dp(3f)
+            val baseline = cy + tickOuter + dp(13f)
+            val rect = RectF(
+                cx - tw / 2 - padH,
+                baseline - dp(10f) - padV,
+                cx + tw / 2 + padH,
+                baseline + padV
+            )
+            canvas.drawRoundRect(rect, dp(6f), dp(6f), labelBgPaint)
+            canvas.drawText(label, cx, baseline, labelPaint)
+        }
+    }
+
+    private fun drawTick(canvas: Canvas, x1: Float, y1: Float, x2: Float, y2: Float) {
+        canvas.drawLine(x1, y1, x2, y2, outlinePaint)
+        canvas.drawLine(x1, y1, x2, y2, tickPaint)
+    }
+}

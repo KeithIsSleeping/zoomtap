@@ -34,6 +34,7 @@ import com.screenkeys.app.data.KeyStore
 import com.screenkeys.app.model.ActionType
 import com.screenkeys.app.model.KeyConfig
 import com.screenkeys.app.widget.OverlayKeyView
+import com.screenkeys.app.widget.TargetCrosshairView
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -438,27 +439,16 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun addTargetMarker(keyView: OverlayKeyView) {
         val config = keyView.config
         val density = resources.displayMetrics.density
-        val size = (56 * density).toInt()
+        val size = (64 * density).toInt()
         val keyLp = keyView.params
 
-        val marker = TextView(this).apply {
-            text = "\u2316\n${config.label}"
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            setTextColor(0xFFFFFFFF.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xCCFF5722.toInt())
-                setStroke((2 * density).toInt(), 0xFFFFFFFF.toInt())
-            }
-        }
+        val marker = TargetCrosshairView(this, config.label, config.backgroundColor)
 
         val (sw, sh) = screenSize()
         val centerX = if (config.targetX >= 0) config.targetX
             else (keyLp?.let { it.x + it.width / 2 } ?: config.x)
         val centerY = if (config.targetY >= 0) config.targetY
-            else (keyLp?.let { it.y + it.height + size } ?: (config.y + config.size + size))
+            else (keyLp?.let { it.y + it.height + size / 2 } ?: (config.y + config.size + size / 2))
 
         val lp = WindowManager.LayoutParams(
             size, size,
