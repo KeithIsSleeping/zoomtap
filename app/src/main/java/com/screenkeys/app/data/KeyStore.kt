@@ -12,6 +12,8 @@ import org.json.JSONObject
 object KeyStore {
     private const val PREFS = "screenkeys_prefs"
     private const val KEY_LIST = "keys"
+    private const val KEY_TOOLBAR_X = "toolbar_x"
+    private const val KEY_TOOLBAR_Y = "toolbar_y"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -43,5 +45,17 @@ object KeyStore {
         val list = load(context)
         list.removeAll { it.id == id }
         save(context, list)
+    }
+
+    /** Persists the last position the user dragged the edit toolbar to. */
+    fun saveToolbarPosition(context: Context, x: Int, y: Int) {
+        prefs(context).edit().putInt(KEY_TOOLBAR_X, x).putInt(KEY_TOOLBAR_Y, y).apply()
+    }
+
+    /** Returns the saved edit-toolbar position, or null if it has never been moved. */
+    fun loadToolbarPosition(context: Context): Pair<Int, Int>? {
+        val p = prefs(context)
+        if (!p.contains(KEY_TOOLBAR_X)) return null
+        return p.getInt(KEY_TOOLBAR_X, 0) to p.getInt(KEY_TOOLBAR_Y, 0)
     }
 }
