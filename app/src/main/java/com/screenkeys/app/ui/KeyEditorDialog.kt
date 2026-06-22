@@ -48,6 +48,7 @@ object KeyEditorDialog {
             draft.label = binding.labelInput.text.toString()
             draft.textSize = max(8, binding.textSizeBar.progress)
             draft.cornerRadius = binding.radiusBar.progress
+            draft.opacity = max(15, binding.opacityBar.progress)
             committed = true
             onRecordTarget(draft)
             dialogHolder?.dismiss()
@@ -80,6 +81,15 @@ object KeyEditorDialog {
             preview()
         })
 
+        binding.opacityBar.progress = draft.opacity
+        binding.opacityValue.text = "Opacity: ${draft.opacity}%"
+        binding.opacityBar.setOnSeekBarChangeListener(simpleListener {
+            val v = max(15, it)
+            draft.opacity = v
+            binding.opacityValue.text = "Opacity: ${v}%"
+            preview()
+        })
+
         buildSwatches(context, binding.bgColorRow, draft.backgroundColor) {
             draft.backgroundColor = it
             preview()
@@ -96,6 +106,7 @@ object KeyEditorDialog {
                 draft.label = binding.labelInput.text.toString()
                 draft.textSize = max(8, binding.textSizeBar.progress)
                 draft.cornerRadius = binding.radiusBar.progress
+                draft.opacity = max(15, binding.opacityBar.progress)
                 committed = true
                 onSave(draft)
             }

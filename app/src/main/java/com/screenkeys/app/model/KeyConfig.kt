@@ -22,7 +22,8 @@ data class KeyConfig(
     var backgroundColor: Int = 0xCC3F51B5.toInt(),
     var textColor: Int = 0xFFFFFFFF.toInt(),
     var cornerRadius: Int = 24,
-    var textSize: Int = 18
+    var textSize: Int = 18,
+    var opacity: Int = 100
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -37,6 +38,7 @@ data class KeyConfig(
         put("textColor", textColor)
         put("cornerRadius", cornerRadius)
         put("textSize", textSize)
+        put("opacity", opacity)
     }
 
     companion object {
@@ -52,7 +54,8 @@ data class KeyConfig(
             backgroundColor = o.optInt("backgroundColor", DEFAULT_COLORS.first()),
             textColor = o.optInt("textColor", 0xFFFFFFFF.toInt()),
             cornerRadius = o.optInt("cornerRadius", 24),
-            textSize = o.optInt("textSize", 18)
+            textSize = o.optInt("textSize", 18),
+            opacity = o.optInt("opacity", 100)
         )
 
         /**

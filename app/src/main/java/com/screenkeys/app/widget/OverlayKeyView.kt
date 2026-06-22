@@ -86,6 +86,7 @@ class OverlayKeyView(
             cornerRadius = config.cornerRadius * density
             if (editMode) setStroke((2 * density).toInt(), 0xFFFFFFFF.toInt())
         }
+        alpha = (config.opacity.coerceIn(15, 100)) / 100f
         label.text = config.label
         label.setTextColor(config.textColor)
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize.toFloat())
