@@ -59,8 +59,22 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var recordBar: View? = null
     private var captureLayer: View? = null
 
-    private val targetMarkers = mutableListOf<View>()
+    private val targetMarkers = mutableListOf<TargetMarker>()
     private var editToolbar: View? = null
+
+    private class TargetMarker(
+        val view: TargetCrosshairView,
+        val lp: WindowManager.LayoutParams,
+        val config: KeyConfig,
+        val size: Int
+    )
+
+    private var activeMarker: TargetMarker? = null
+    private var markerDownX = 0f
+    private var markerDownY = 0f
+    private var markerStartX = 0
+    private var markerStartY = 0
+    private var markerMoved = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -177,6 +191,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             config.size,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -368,6 +383,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             WindowManager.LayoutParams.MATCH_PARENT,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START }
@@ -428,6 +444,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             WindowManager.LayoutParams.MATCH_PARENT,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
@@ -447,6 +464,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val scrim = dismissScrim ?: return
         val lp = dismissScrimParams ?: return
         val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         lp.flags = if (editMode) base else base or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         runCatching { wm.updateViewLayout(scrim, lp) }
@@ -461,8 +479,33 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     private fun removeTargetMarkers() {
-        targetMarkers.forEach { runCatching { wm.removeView(it) } }
+        targetMarkers.forEach { runCatching { wm.removeView(it.view) } }
         targetMarkers.clear()
+        activeMarker = null
+    }
+
+    /**
+     * When several crosshairs overlap, a touch is delivered only to the top-most window. Pick the
+     * marker whose centre is nearest the touch (among those the touch lands inside) so the user can
+     * grab an underlying target by tapping closer to its centre.
+     */
+    private fun selectClosestMarker(rawX: Float, rawY: Float): TargetMarker? {
+        var best: TargetMarker? = null
+        var bestDist = Float.MAX_VALUE
+        for (m in targetMarkers) {
+            val left = m.lp.x.toFloat()
+            val top = m.lp.y.toFloat()
+            val cx = left + m.size / 2f
+            val cy = top + m.size / 2f
+            val contains = !(rawX < left || rawX > left + m.size || rawY < top || rawY > top + m.size)
+            if (!contains) continue
+            val dist = (rawX - cx) * (rawX - cx) + (rawY - cy) * (rawY - cy)
+            if (dist < bestDist) {
+                bestDist = dist
+                best = m
+            }
+        }
+        return best
     }
 
     private fun addTargetMarker(keyView: OverlayKeyView) {
@@ -483,6 +526,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             size, size,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -491,40 +535,45 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             y = (centerY - size / 2).coerceIn(0, max(0, sh - size))
         }
 
-        var downX = 0f
-        var downY = 0f
-        var startX = 0
-        var startY = 0
-        var moved = false
         val slop = 8 * density
+        val entry = TargetMarker(marker, lp, config, size)
+
         marker.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    downX = event.rawX; downY = event.rawY
-                    startX = lp.x; startY = lp.y; moved = false
+                    val chosen = selectClosestMarker(event.rawX, event.rawY) ?: entry
+                    activeMarker = chosen
+                    markerDownX = event.rawX; markerDownY = event.rawY
+                    markerStartX = chosen.lp.x; markerStartY = chosen.lp.y
+                    markerMoved = false
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - downX
-                    val dy = event.rawY - downY
-                    if (abs(dx) > slop || abs(dy) > slop) moved = true
-                    if (moved) {
-                        lp.x = startX + dx.toInt()
-                        lp.y = startY + dy.toInt()
-                        runCatching { wm.updateViewLayout(marker, lp) }
+                    val chosen = activeMarker
+                    if (chosen != null) {
+                        val dx = event.rawX - markerDownX
+                        val dy = event.rawY - markerDownY
+                        if (abs(dx) > slop || abs(dy) > slop) markerMoved = true
+                        if (markerMoved) {
+                            chosen.lp.x = markerStartX + dx.toInt()
+                            chosen.lp.y = markerStartY + dy.toInt()
+                            runCatching { wm.updateViewLayout(chosen.view, chosen.lp) }
+                        }
                     }
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (moved) {
-                        config.targetX = lp.x + size / 2
-                        config.targetY = lp.y + size / 2
-                        KeyStore.upsert(this, config)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val chosen = activeMarker
+                    if (chosen != null && markerMoved) {
+                        chosen.config.targetX = chosen.lp.x + chosen.size / 2
+                        chosen.config.targetY = chosen.lp.y + chosen.size / 2
+                        KeyStore.upsert(this, chosen.config)
                     }
+                    activeMarker = null
                 }
             }
             true
         }
 
-        targetMarkers.add(marker)
+        targetMarkers.add(entry)
         runCatching { wm.addView(marker, lp) }
     }
 
