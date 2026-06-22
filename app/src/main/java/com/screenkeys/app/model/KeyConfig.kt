@@ -49,10 +49,34 @@ data class KeyConfig(
             targetX = o.optInt("targetX", -1),
             targetY = o.optInt("targetY", -1),
             enabled = o.optBoolean("enabled", true),
-            backgroundColor = o.optInt("backgroundColor", 0xCC3F51B5.toInt()),
+            backgroundColor = o.optInt("backgroundColor", DEFAULT_COLORS.first()),
             textColor = o.optInt("textColor", 0xFFFFFFFF.toInt()),
             cornerRadius = o.optInt("cornerRadius", 24),
             textSize = o.optInt("textSize", 18)
         )
+
+        /**
+         * Palette of background colours assigned to new keys, in order. Mirrors the coloured
+         * swatches in the editor (black/white are excluded as auto-assigned defaults).
+         */
+        val DEFAULT_COLORS = listOf(
+            0xCC3F51B5.toInt(), // indigo
+            0xCCF44336.toInt(), // red
+            0xCC4CAF50.toInt(), // green
+            0xCCFF9800.toInt(), // orange
+            0xCC9C27B0.toInt(), // purple
+            0xCC00BCD4.toInt()  // cyan
+        )
+
+        /**
+         * Returns the first [DEFAULT_COLORS] entry not already used by [existing] keys, so each new
+         * key gets a distinct colour. Falls back to the least-used colour once every colour is taken.
+         */
+        fun nextColor(existing: List<KeyConfig>): Int {
+            val used = existing.map { it.backgroundColor }.toSet()
+            DEFAULT_COLORS.firstOrNull { it !in used }?.let { return it }
+            return DEFAULT_COLORS.minByOrNull { color -> existing.count { it.backgroundColor == color } }
+                ?: DEFAULT_COLORS.first()
+        }
     }
 }

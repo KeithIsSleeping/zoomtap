@@ -532,12 +532,14 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun addKeyFromOverlay() {
         val (sw, sh) = screenSize()
         val size = 160
+        val existing = KeyStore.load(this)
         val key = KeyConfig(
             label = "New",
             x = sw / 2 - size / 2,
             y = sh / 2 - size / 2,
             size = size,
-            enabled = true
+            enabled = true,
+            backgroundColor = KeyConfig.nextColor(existing)
         )
         KeyStore.upsert(this, key)
         reloadKeys()
