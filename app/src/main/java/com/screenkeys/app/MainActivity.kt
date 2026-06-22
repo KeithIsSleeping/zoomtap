@@ -198,7 +198,7 @@ class MainActivity : AppCompatActivity() {
                 recording = true
                 val current = KeyStore.load(this).firstOrNull { it.id == saved.id }
                 val merged = if (current != null)
-                    saved.copy(x = current.x, y = current.y, size = current.size) else saved
+                    saved.copy(x = current.x, y = current.y, width = current.width, height = current.height) else saved
                 KeyStore.upsert(this, merged)
                 refreshServiceIfRunning()
                 OverlayService.record(this, merged.id)
@@ -207,7 +207,7 @@ class MainActivity : AppCompatActivity() {
             onSave = { saved ->
                 val current = KeyStore.load(this).firstOrNull { it.id == saved.id }
                 val merged = if (current != null)
-                    saved.copy(x = current.x, y = current.y, size = current.size) else saved
+                    saved.copy(x = current.x, y = current.y, width = current.width, height = current.height) else saved
                 KeyStore.upsert(this, merged)
                 refreshServiceIfRunning()
                 refreshUi()

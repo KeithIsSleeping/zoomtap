@@ -42,7 +42,10 @@ class OverlayKeyView(
     var editMode: Boolean = false
         set(value) {
             field = value
-            handle.visibility = if (value) VISIBLE else GONE
+            val v = if (value) VISIBLE else GONE
+            cornerHandle.visibility = v
+            rightHandle.visibility = v
+            bottomHandle.visibility = v
             applyConfig()
         }
 
@@ -54,25 +57,35 @@ class OverlayKeyView(
     private val minSizePx = (64 * density).toInt()
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val handleSizePx = (28 * density).toInt()
+    private val edgeThickPx = (18 * density).toInt()
+    private val edgeLongPx = (52 * density).toInt()
 
     private val label = TextView(context)
-    private val handle = View(context)
+    private val cornerHandle = View(context)
+    private val rightHandle = View(context)
+    private val bottomHandle = View(context)
 
     init {
         label.gravity = Gravity.CENTER
         label.includeFontPadding = false
         addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        addView(
-            handle,
-            LayoutParams(handleSizePx, handleSizePx, Gravity.BOTTOM or Gravity.END)
-        )
-        handle.setBackgroundColor(0xAAFFFFFF.toInt())
-        handle.visibility = GONE
+        addView(rightHandle, LayoutParams(edgeThickPx, edgeLongPx, Gravity.END or Gravity.CENTER_VERTICAL))
+        addView(bottomHandle, LayoutParams(edgeLongPx, edgeThickPx, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        addView(cornerHandle, LayoutParams(handleSizePx, handleSizePx, Gravity.BOTTOM or Gravity.END))
+
+        listOf(cornerHandle, rightHandle, bottomHandle).forEach {
+            it.background = GradientDrawable().apply {
+                setColor(0xCCFFFFFF.toInt())
+                cornerRadius = 6 * density
+                setStroke((1 * density).toInt(), 0x66000000)
+            }
+            it.visibility = GONE
+        }
 
         applyConfig()
         setupBodyTouch()
-        setupHandleTouch()
+        setupResizeHandles()
     }
 
     fun attach(windowManager: WindowManager, lp: WindowManager.LayoutParams) {
@@ -140,12 +153,19 @@ class OverlayKeyView(
         }
     }
 
-    // --- Resizing via the corner handle ---
-    private var resizeStartSize = 0
+    // --- Resizing via edge/corner handles ---
+    private var resizeStartW = 0
+    private var resizeStartH = 0
     private var resizeDownX = 0f
     private var resizeDownY = 0f
 
-    private fun setupHandleTouch() {
+    private fun setupResizeHandles() {
+        attachResize(cornerHandle, changeW = true, changeH = true)
+        attachResize(rightHandle, changeW = true, changeH = false)
+        attachResize(bottomHandle, changeW = false, changeH = true)
+    }
+
+    private fun attachResize(handle: View, changeW: Boolean, changeH: Boolean) {
         handle.setOnTouchListener { _, event ->
             val lp = params ?: return@setOnTouchListener false
             if (!editMode) return@setOnTouchListener false
@@ -153,15 +173,21 @@ class OverlayKeyView(
                 MotionEvent.ACTION_DOWN -> {
                     resizeDownX = event.rawX
                     resizeDownY = event.rawY
-                    resizeStartSize = config.size
+                    resizeStartW = config.width
+                    resizeStartH = config.height
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val delta = max(event.rawX - resizeDownX, event.rawY - resizeDownY).toInt()
-                    val newSize = max(minSizePx, resizeStartSize + delta)
-                    config.size = newSize
-                    lp.width = newSize
-                    lp.height = newSize
+                    if (changeW) {
+                        val w = max(minSizePx, resizeStartW + (event.rawX - resizeDownX).toInt())
+                        config.width = w
+                        lp.width = w
+                    }
+                    if (changeH) {
+                        val h = max(minSizePx, resizeStartH + (event.rawY - resizeDownY).toInt())
+                        config.height = h
+                        lp.height = h
+                    }
                     wm?.updateViewLayout(this, lp)
                     true
                 }

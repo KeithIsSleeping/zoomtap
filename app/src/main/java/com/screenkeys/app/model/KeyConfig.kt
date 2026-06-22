@@ -15,7 +15,8 @@ data class KeyConfig(
     var label: String = "Key",
     var x: Int = 100,
     var y: Int = 300,
-    var size: Int = 160,
+    var width: Int = 160,
+    var height: Int = 160,
     var targetX: Int = -1,
     var targetY: Int = -1,
     var enabled: Boolean = true,
@@ -30,7 +31,8 @@ data class KeyConfig(
         put("label", label)
         put("x", x)
         put("y", y)
-        put("size", size)
+        put("width", width)
+        put("height", height)
         put("targetX", targetX)
         put("targetY", targetY)
         put("enabled", enabled)
@@ -47,7 +49,8 @@ data class KeyConfig(
             label = o.optString("label", "Key"),
             x = o.optInt("x", 100),
             y = o.optInt("y", 300),
-            size = o.optInt("size", 160),
+            width = o.optInt("width", o.optInt("size", 160)),
+            height = o.optInt("height", o.optInt("size", 160)),
             targetX = o.optInt("targetX", -1),
             targetY = o.optInt("targetY", -1),
             enabled = o.optBoolean("enabled", true),

@@ -35,7 +35,7 @@ class KeyAdapter(
         val key = items[position]
         with(holder.binding) {
             keyLabel.text = key.label.ifBlank { "(no label)" }
-            keyMeta.text = "size ${key.size}px"
+            keyMeta.text = "${key.width} \u00D7 ${key.height} px"
 
             enabledSwitch.setOnCheckedChangeListener(null)
             enabledSwitch.isChecked = key.enabled

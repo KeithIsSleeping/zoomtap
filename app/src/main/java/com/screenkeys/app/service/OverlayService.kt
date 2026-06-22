@@ -187,8 +187,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val view = OverlayKeyView(this, config)
         val (sw, sh) = screenSize()
         val lp = WindowManager.LayoutParams(
-            config.size,
-            config.size,
+            config.width,
+            config.height,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -196,8 +196,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = config.x.coerceIn(0, max(0, sw - config.size))
-            y = config.y.coerceIn(0, max(0, sh - config.size))
+            x = config.x.coerceIn(0, max(0, sw - config.width))
+            y = config.y.coerceIn(0, max(0, sh - config.height))
         }
         view.attach(wm, lp)
         view.listener = this
@@ -225,7 +225,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun applyPreview(config: KeyConfig) {
         val view = keyViews.firstOrNull { it.config.id == config.id } ?: return
         val lp = view.params
-        val preserved = if (lp != null) config.copy(x = lp.x, y = lp.y, size = lp.width) else config.copy()
+        val preserved = if (lp != null) config.copy(x = lp.x, y = lp.y, width = lp.width, height = lp.height) else config.copy()
         view.config = preserved
         view.applyConfig()
     }
@@ -520,7 +520,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val centerX = if (config.targetX >= 0) config.targetX
             else (keyLp?.let { it.x + it.width / 2 } ?: config.x)
         val centerY = if (config.targetY >= 0) config.targetY
-            else (keyLp?.let { it.y + it.height + size / 2 } ?: (config.y + config.size + size / 2))
+            else (keyLp?.let { it.y + it.height + size / 2 } ?: (config.y + config.height + size / 2))
 
         val lp = WindowManager.LayoutParams(
             size, size,
@@ -708,7 +708,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             label = "New",
             x = sw / 2 - size / 2,
             y = sh / 2 - size / 2,
-            size = size,
+            width = size,
+            height = size,
             enabled = true,
             backgroundColor = KeyConfig.nextColor(existing)
         )
