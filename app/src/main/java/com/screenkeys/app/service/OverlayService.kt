@@ -439,7 +439,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun addTargetMarker(keyView: OverlayKeyView) {
         val config = keyView.config
         val density = resources.displayMetrics.density
-        val size = (64 * density).toInt()
+        val size = (150 * density).toInt()
         val keyLp = keyView.params
 
         val marker = TargetCrosshairView(this, config.label, config.backgroundColor)

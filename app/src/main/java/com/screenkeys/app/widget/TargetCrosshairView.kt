@@ -29,26 +29,32 @@ class TargetCrosshairView(
 
     private val color = tint or 0xFF000000.toInt()
 
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFFFFFFFF.toInt()
+        strokeWidth = dp(6f)
+        strokeCap = Paint.Cap.ROUND
+    }
     private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = 0x99000000.toInt()
-        strokeWidth = dp(3.5f)
+        color = 0xAA000000.toInt()
+        strokeWidth = dp(7.5f)
         strokeCap = Paint.Cap.ROUND
     }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = this@TargetCrosshairView.color
-        strokeWidth = dp(2f)
+        strokeWidth = dp(4f)
     }
     private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = this@TargetCrosshairView.color
-        strokeWidth = dp(2f)
+        strokeWidth = dp(4f)
         strokeCap = Paint.Cap.ROUND
     }
     private val dotOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0x99000000.toInt()
+        color = 0xFFFFFFFF.toInt()
     }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -56,8 +62,9 @@ class TargetCrosshairView(
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = dp(11f)
+        textSize = dp(13f)
         textAlign = Paint.Align.CENTER
+        isFakeBoldText = true
     }
     private val labelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = this@TargetCrosshairView.color
@@ -67,41 +74,43 @@ class TargetCrosshairView(
     override fun onDraw(canvas: Canvas) {
         val cx = width / 2f
         val cy = height / 2f
-        val ring = dp(13f)
-        val tickOuter = dp(20f)
+        val ring = dp(26f)
+        val tickOuter = dp(42f)
 
         // Transparent ring around the target (outline only, so the spot stays visible)
+        canvas.drawCircle(cx, cy, ring, haloPaint)
         canvas.drawCircle(cx, cy, ring, outlinePaint)
         canvas.drawCircle(cx, cy, ring, ringPaint)
 
-        // Short ticks reaching outward from the ring on each axis
+        // Ticks reaching outward from the ring on each axis
         drawTick(canvas, cx, cy - ring, cx, cy - tickOuter)
         drawTick(canvas, cx, cy + ring, cx, cy + tickOuter)
         drawTick(canvas, cx - ring, cy, cx - tickOuter, cy)
         drawTick(canvas, cx + ring, cy, cx + tickOuter, cy)
 
         // Centre dot marks the exact target pixel
-        canvas.drawCircle(cx, cy, dp(2.5f), dotOutlinePaint)
-        canvas.drawCircle(cx, cy, dp(1.5f), dotPaint)
+        canvas.drawCircle(cx, cy, dp(4.5f), dotOutlinePaint)
+        canvas.drawCircle(cx, cy, dp(3f), dotPaint)
 
         // Label pill, offset below the centre so it never obscures the point
         if (label.isNotBlank()) {
             val tw = labelPaint.measureText(label)
-            val padH = dp(6f)
-            val padV = dp(3f)
-            val baseline = cy + tickOuter + dp(13f)
+            val padH = dp(8f)
+            val padV = dp(4f)
+            val baseline = cy + tickOuter + dp(16f)
             val rect = RectF(
                 cx - tw / 2 - padH,
-                baseline - dp(10f) - padV,
+                baseline - dp(12f) - padV,
                 cx + tw / 2 + padH,
                 baseline + padV
             )
-            canvas.drawRoundRect(rect, dp(6f), dp(6f), labelBgPaint)
+            canvas.drawRoundRect(rect, dp(7f), dp(7f), labelBgPaint)
             canvas.drawText(label, cx, baseline, labelPaint)
         }
     }
 
     private fun drawTick(canvas: Canvas, x1: Float, y1: Float, x2: Float, y2: Float) {
+        canvas.drawLine(x1, y1, x2, y2, haloPaint)
         canvas.drawLine(x1, y1, x2, y2, outlinePaint)
         canvas.drawLine(x1, y1, x2, y2, tickPaint)
     }
