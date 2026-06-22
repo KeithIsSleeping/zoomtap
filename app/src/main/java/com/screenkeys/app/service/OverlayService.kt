@@ -31,7 +31,6 @@ import androidx.core.app.NotificationCompat
 import com.screenkeys.app.MainActivity
 import com.screenkeys.app.R
 import com.screenkeys.app.data.KeyStore
-import com.screenkeys.app.model.ActionType
 import com.screenkeys.app.model.KeyConfig
 import com.screenkeys.app.widget.OverlayKeyView
 import com.screenkeys.app.widget.TargetCrosshairView
@@ -242,27 +241,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     override fun onKeyPressed(config: KeyConfig) {
-        when (config.actionType) {
-            ActionType.TAP -> performTap(config)
-            ActionType.TEXT -> performType(config)
-        }
+        performTap(config)
         sendBroadcast(Intent(ACTION_KEY_PRESSED).apply {
             setPackage(packageName)
             putExtra(EXTRA_KEY_ID, config.id)
             putExtra(EXTRA_KEY_LABEL, config.label)
         })
-    }
-
-    private fun performType(config: KeyConfig) {
-        val service = KeyAccessibilityService.instance
-        if (service == null) {
-            Toast.makeText(this, "Enable ScreenKeys accessibility in Settings", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val text = config.outputText.ifBlank { config.label }
-        if (!service.typeText(text)) {
-            Toast.makeText(this, "Tap a text field first, then press the key", Toast.LENGTH_SHORT).show()
-        }
     }
 
     /**
@@ -428,7 +412,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun refreshTargetMarkers() {
         removeTargetMarkers()
         if (!editMode) return
-        keyViews.filter { it.config.actionType == ActionType.TAP }.forEach { addTargetMarker(it) }
+        keyViews.forEach { addTargetMarker(it) }
     }
 
     private fun removeTargetMarkers() {
@@ -550,7 +534,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val size = 160
         val key = KeyConfig(
             label = "New",
-            actionType = ActionType.TAP,
             x = sw / 2 - size / 2,
             y = sh / 2 - size / 2,
             size = size,

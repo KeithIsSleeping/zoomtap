@@ -4,19 +4,15 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * A single customizable on-screen key.
+ * A single customizable on-screen key. Tapping it injects a tap on the screen — either at the
+ * button's own location, or at a recorded [targetX]/[targetY] point.
  *
  * Coordinates are absolute positions (in pixels) of the key's top-left corner relative
  * to the top-left of the screen. [size] is the side length of the (square) key in pixels.
  */
-/** What a key does when tapped. */
-enum class ActionType { TAP, TEXT }
-
 data class KeyConfig(
     val id: String = UUID.randomUUID().toString(),
     var label: String = "Key",
-    var actionType: ActionType = ActionType.TAP,
-    var outputText: String = "",
     var x: Int = 100,
     var y: Int = 300,
     var size: Int = 160,
@@ -31,8 +27,6 @@ data class KeyConfig(
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("label", label)
-        put("actionType", actionType.name)
-        put("outputText", outputText)
         put("x", x)
         put("y", y)
         put("size", size)
@@ -49,8 +43,6 @@ data class KeyConfig(
         fun fromJson(o: JSONObject): KeyConfig = KeyConfig(
             id = o.optString("id", UUID.randomUUID().toString()),
             label = o.optString("label", "Key"),
-            actionType = parseActionType(o.optString("actionType", ActionType.TAP.name)),
-            outputText = o.optString("outputText", ""),
             x = o.optInt("x", 100),
             y = o.optInt("y", 300),
             size = o.optInt("size", 160),
@@ -62,11 +54,5 @@ data class KeyConfig(
             cornerRadius = o.optInt("cornerRadius", 24),
             textSize = o.optInt("textSize", 18)
         )
-
-        // Keys saved before the Accessibility pivot used a KEYCODE action; map those to TAP.
-        private fun parseActionType(raw: String): ActionType = when (raw) {
-            ActionType.TEXT.name -> ActionType.TEXT
-            else -> ActionType.TAP
-        }
     }
 }

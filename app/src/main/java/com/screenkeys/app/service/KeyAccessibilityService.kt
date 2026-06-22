@@ -5,20 +5,15 @@ import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.Intent
 import android.graphics.Path
-import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
 
 /**
- * The engine behind no-setup key actions. Once the user enables this service in
- * Settings > Accessibility, it can:
- *  - [tap] anywhere on screen (including over other apps/games) via gesture dispatch, and
- *  - [typeText] into the currently focused editable field.
- *
- * Neither requires root or Shizuku. It cannot, however, inject hardware key events to an
- * unfocused window — that capability is reserved for privileged apps by Android.
+ * The engine behind no-setup tap actions. Once the user enables this service in
+ * Settings > Accessibility, it can [tap] anywhere on screen (including over other apps/games)
+ * via gesture dispatch — no root or Shizuku required. It cannot inject hardware key events to an
+ * unfocused window; that capability is reserved for privileged apps by Android.
  */
 class KeyAccessibilityService : AccessibilityService() {
 
@@ -49,36 +44,6 @@ class KeyAccessibilityService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
             .build()
         return runCatching { dispatchGesture(gesture, null, null) }.getOrDefault(false)
-    }
-
-    /** Appends [text] to the currently focused editable field. Returns false if none is focused. */
-    fun typeText(text: String): Boolean {
-        if (text.isEmpty()) return false
-        val node = findFocusedEditable() ?: return false
-        val existing = node.text?.toString() ?: ""
-        val combined = existing + text
-        val setArgs = Bundle().apply {
-            putCharSequence(
-                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                combined
-            )
-        }
-        val ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setArgs)
-        if (ok) {
-            val selArgs = Bundle().apply {
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, combined.length)
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, combined.length)
-            }
-            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs)
-        }
-        return ok
-    }
-
-    private fun findFocusedEditable(): AccessibilityNodeInfo? {
-        val byInput = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        if (byInput != null && byInput.isEditable) return byInput
-        val root = rootInActiveWindow ?: return null
-        return root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
     }
 
     companion object {
