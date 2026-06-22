@@ -32,6 +32,7 @@ import com.screenkeys.app.MainActivity
 import com.screenkeys.app.R
 import com.screenkeys.app.data.KeyStore
 import com.screenkeys.app.model.KeyConfig
+import com.screenkeys.app.widget.DragHandleView
 import com.screenkeys.app.widget.OverlayKeyView
 import com.screenkeys.app.widget.TargetCrosshairView
 import kotlin.math.abs
@@ -544,7 +545,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(0xEE1A1A1A.toInt())
-            setPadding(dp(4), dp(6), dp(8), dp(6))
+            setPadding(0, dp(6), dp(8), dp(6))
         }
 
         val lp = WindowManager.LayoutParams(
@@ -556,14 +557,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START }
 
-        val dragHandle = TextView(this).apply {
-            text = "\u2725"
-            setTextColor(0xFFCCCCCC.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(8), dp(10), dp(8))
+        val dragHandle = DragHandleView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(38),
                 LinearLayout.LayoutParams.MATCH_PARENT
             )
         }
