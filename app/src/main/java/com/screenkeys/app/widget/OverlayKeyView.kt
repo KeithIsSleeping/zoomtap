@@ -3,6 +3,8 @@ package com.screenkeys.app.widget
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.InsetDrawable
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -56,9 +58,9 @@ class OverlayKeyView(
     private val density = resources.displayMetrics.density
     private val minSizePx = (64 * density).toInt()
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val handleSizePx = (28 * density).toInt()
-    private val edgeThickPx = (18 * density).toInt()
-    private val edgeLongPx = (52 * density).toInt()
+    private val cornerTouchPx = (32 * density).toInt()
+    private val edgeThickTouchPx = (30 * density).toInt()
+    private val edgeLongTouchPx = (56 * density).toInt()
 
     private val label = TextView(context)
     private val cornerHandle = View(context)
@@ -70,16 +72,14 @@ class OverlayKeyView(
         label.includeFontPadding = false
         addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        addView(rightHandle, LayoutParams(edgeThickPx, edgeLongPx, Gravity.END or Gravity.CENTER_VERTICAL))
-        addView(bottomHandle, LayoutParams(edgeLongPx, edgeThickPx, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
-        addView(cornerHandle, LayoutParams(handleSizePx, handleSizePx, Gravity.BOTTOM or Gravity.END))
+        addView(rightHandle, LayoutParams(edgeThickTouchPx, edgeLongTouchPx, Gravity.END or Gravity.CENTER_VERTICAL))
+        addView(bottomHandle, LayoutParams(edgeLongTouchPx, edgeThickTouchPx, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        addView(cornerHandle, LayoutParams(cornerTouchPx, cornerTouchPx, Gravity.BOTTOM or Gravity.END))
 
+        clipChildren = false
+        clipToPadding = false
         listOf(cornerHandle, rightHandle, bottomHandle).forEach {
-            it.background = GradientDrawable().apply {
-                setColor(0xCCFFFFFF.toInt())
-                cornerRadius = 6 * density
-                setStroke((1 * density).toInt(), 0x66000000)
-            }
+            it.elevation = 3 * density
             it.visibility = GONE
         }
 
@@ -103,6 +103,41 @@ class OverlayKeyView(
         label.text = config.label
         label.setTextColor(config.textColor)
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize.toFloat())
+        styleHandles()
+    }
+
+    // --- Resize handle styling ---
+    // White grab handles with a solid ring in the key's own colour, so it's obvious they
+    // belong to this button: slim capsule pills on the right/bottom edges (single-axis resize)
+    // and a round dot in the corner (free resize). Each sits inside a larger invisible touch area.
+    private fun handleAccent(): Int = config.backgroundColor or 0xFF000000.toInt()
+
+    private fun pillHandle(vertical: Boolean): Drawable {
+        val pill = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(0xFFFFFFFF.toInt())
+            cornerRadius = 100 * density
+            setStroke((2 * density).toInt(), handleAccent())
+        }
+        val along = (9 * density).toInt()
+        val across = (10 * density).toInt()
+        return if (vertical) InsetDrawable(pill, across, along, across, along)
+        else InsetDrawable(pill, along, across, along, across)
+    }
+
+    private fun circleHandle(): Drawable {
+        val circle = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0xFFFFFFFF.toInt())
+            setStroke((2 * density).toInt(), handleAccent())
+        }
+        return InsetDrawable(circle, (7 * density).toInt())
+    }
+
+    private fun styleHandles() {
+        rightHandle.background = pillHandle(vertical = true)
+        bottomHandle.background = pillHandle(vertical = false)
+        cornerHandle.background = circleHandle()
     }
 
     // --- Dragging the key body ---
