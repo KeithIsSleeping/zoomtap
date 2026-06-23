@@ -19,7 +19,9 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.TypedValue
@@ -68,13 +70,14 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var dismissScrimParams: WindowManager.LayoutParams? = null
     private var editMode = false
     private var injecting = false
+    private val handler = Handler(Looper.getMainLooper())
 
     private var recordingKeyId: String? = null
     private var recordBar: View? = null
     private var captureLayer: View? = null
 
     private val targetMarkers = mutableListOf<TargetMarker>()
-    private val viewMarkers = mutableListOf<View>()
+    private val viewMarkers = mutableListOf<ViewMarker>()
     private var editToolbar: View? = null
     private var keyMenu: View? = null
     private var customizePanel: View? = null
@@ -90,6 +93,17 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val lp: WindowManager.LayoutParams,
         val config: KeyConfig,
         val size: Int
+    )
+
+    private class ViewMarker(
+        val view: TargetCrosshairView,
+        val lp: WindowManager.LayoutParams
+    )
+
+    private class DimmedWindow(
+        val view: View,
+        val lp: WindowManager.LayoutParams,
+        val alpha: Float
     )
 
     private var activeMarker: TargetMarker? = null
@@ -156,6 +170,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
         cleanupRecordViews()
         removeKeyMenu()
         removeCustomizePanel()
@@ -313,8 +328,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     /**
      * Injects a tap. If the key has a recorded target it taps there; otherwise it taps the
-     * button's own location (briefly making the button non-touchable so the synthetic tap
-     * falls through to whatever app is beneath it).
+     * button's own location. Either way the synthetic tap passes under our own overlay windows,
+     * so [suppressOcclusion] first clears any of them sitting over the tap point — otherwise
+     * Android's tapjacking protection drops the event before it reaches the app below.
      */
     private fun performTap(config: KeyConfig) {
         val service = KeyAccessibilityService.instance
@@ -322,26 +338,60 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             Toast.makeText(this, "Enable ScreenKeys accessibility in Settings", Toast.LENGTH_SHORT).show()
             return
         }
-        if (config.targetX >= 0 && config.targetY >= 0) {
-            service.tap(config.targetX.toFloat(), config.targetY.toFloat())
-            return
-        }
         if (injecting) return
-        val view = keyViews.firstOrNull { it.config.id == config.id } ?: return
-        val lp = view.params ?: return
+        val cx: Float
+        val cy: Float
+        if (config.targetX >= 0 && config.targetY >= 0) {
+            cx = config.targetX.toFloat()
+            cy = config.targetY.toFloat()
+        } else {
+            val view = keyViews.firstOrNull { it.config.id == config.id } ?: return
+            val lp = view.params ?: return
+            cx = lp.x + lp.width / 2f
+            cy = lp.y + lp.height / 2f
+        }
         injecting = true
-        val cx = (lp.x + lp.width / 2).toFloat()
-        val cy = (lp.y + lp.height / 2).toFloat()
-        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        runCatching { wm.updateViewLayout(view, lp) }
-        view.postDelayed({
+        val dimmed = suppressOcclusion(cx, cy)
+        handler.postDelayed({
             service.tap(cx, cy)
-            view.postDelayed({
-                lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-                runCatching { wm.updateViewLayout(view, lp) }
+            handler.postDelayed({
+                restoreOcclusion(dimmed)
                 injecting = false
-            }, 90)
-        }, 35)
+            }, 120L)
+        }, 60L)
+    }
+
+    /**
+     * Android drops an injected tap when the overlay windows it passes under add up to more
+     * occlusion opacity than the system allows (0.8) — a tapjacking guard. Our own crosshair marks
+     * the exact pixel we tap and any key may sit over it, so together they trip the limit. Briefly
+     * drop to alpha 0 (zero occlusion) every one of our windows covering the tap point, returning
+     * them so [restoreOcclusion] can put them back. The dismiss scrim is kept at alpha 0 already, so
+     * it never contributes.
+     */
+    private fun suppressOcclusion(x: Float, y: Float): List<DimmedWindow> {
+        val dimmed = mutableListOf<DimmedWindow>()
+        fun dim(view: View?, lp: WindowManager.LayoutParams?) {
+            if (view == null || lp == null || !view.isAttachedToWindow || lp.alpha == 0f) return
+            dimmed += DimmedWindow(view, lp, lp.alpha)
+            lp.alpha = 0f
+            runCatching { wm.updateViewLayout(view, lp) }
+        }
+        keyViews.forEach { kv -> kv.params?.let { if (windowContains(it, x, y)) dim(kv, it) } }
+        viewMarkers.forEach { if (windowContains(it.lp, x, y)) dim(it.view, it.lp) }
+        return dimmed
+    }
+
+    private fun restoreOcclusion(dimmed: List<DimmedWindow>) {
+        dimmed.forEach { d ->
+            d.lp.alpha = d.alpha
+            if (d.view.isAttachedToWindow) runCatching { wm.updateViewLayout(d.view, d.lp) }
+        }
+    }
+
+    private fun windowContains(lp: WindowManager.LayoutParams, x: Float, y: Float): Boolean {
+        if (lp.width <= 0 || lp.height <= 0) return true
+        return x >= lp.x && x < lp.x + lp.width && y >= lp.y && y < lp.y + lp.height
     }
 
     // --- Record tap target ----------------------------------------------------
@@ -498,7 +548,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            // The scrim renders nothing, so keep its window fully transparent. At any visible alpha
+            // it would occlude injected taps everywhere and Android's tapjacking guard would drop
+            // them before they reached the app below.
+            alpha = 0f
+        }
 
         scrim.setOnTouchListener { _, e ->
             if (e.action == MotionEvent.ACTION_UP) {
@@ -535,7 +591,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     private fun removeViewMarkers() {
-        viewMarkers.forEach { runCatching { wm.removeView(it) } }
+        viewMarkers.forEach { runCatching { wm.removeView(it.view) } }
         viewMarkers.clear()
     }
 
@@ -568,7 +624,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 x = (c.targetX - size / 2).coerceIn(0, max(0, sw - size))
                 y = (c.targetY - size / 2).coerceIn(0, max(0, sh - size))
             }
-            viewMarkers.add(marker)
+            viewMarkers.add(ViewMarker(marker, lp))
             runCatching { wm.addView(marker, lp) }
         }
     }
