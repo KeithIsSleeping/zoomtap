@@ -2,16 +2,21 @@ package com.screenkeys.app.data
 
 import android.content.Context
 import com.screenkeys.app.model.KeyConfig
+import com.screenkeys.app.model.Profile
 import org.json.JSONArray
-import org.json.JSONObject
 
 /**
- * Persists the list of [KeyConfig] to SharedPreferences as a JSON array.
- * Single source of truth shared between the UI and the overlay service.
+ * Persists all data to SharedPreferences. The unit of storage is a list of [Profile]s plus the id
+ * of the active one; the active profile's keys are the live set rendered by the overlay.
+ *
+ * The key-level helpers ([load]/[save]/[upsert]/[delete]) operate on the active profile, so the
+ * overlay service can stay profile-agnostic. Profile-level helpers manage the presets themselves.
  */
 object KeyStore {
     private const val PREFS = "screenkeys_prefs"
-    private const val KEY_LIST = "keys"
+    private const val KEY_LEGACY_LIST = "keys"
+    private const val KEY_PROFILES = "profiles"
+    private const val KEY_ACTIVE = "active_profile"
     private const val KEY_TOOLBAR_X = "toolbar_x"
     private const val KEY_TOOLBAR_Y = "toolbar_y"
     private const val KEY_HANDLE_SIDE = "handle_side"
@@ -20,20 +25,124 @@ object KeyStore {
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun load(context: Context): MutableList<KeyConfig> {
-        val raw = prefs(context).getString(KEY_LIST, null) ?: return mutableListOf()
+    // --- Profiles -------------------------------------------------------------
+
+    /**
+     * Ensures the profile list exists, migrating a legacy flat key list (if any) into a single
+     * "Default" profile the first time. Always leaves at least one profile present and active.
+     */
+    private fun ensureMigrated(context: Context) {
+        val p = prefs(context)
+        if (p.contains(KEY_PROFILES)) return
+        val legacyRaw = p.getString(KEY_LEGACY_LIST, null)
+        val keys = if (legacyRaw != null) {
+            try {
+                val arr = JSONArray(legacyRaw)
+                MutableList(arr.length()) { i -> KeyConfig.fromJson(arr.getJSONObject(i)) }
+            } catch (e: Exception) {
+                mutableListOf()
+            }
+        } else mutableListOf()
+        val default = Profile(name = "Default", keys = keys)
+        writeProfiles(context, listOf(default), default.id)
+    }
+
+    private fun writeProfiles(context: Context, profiles: List<Profile>, activeId: String) {
+        val arr = JSONArray()
+        profiles.forEach { arr.put(it.toJson()) }
+        prefs(context).edit()
+            .putString(KEY_PROFILES, arr.toString())
+            .putString(KEY_ACTIVE, activeId)
+            .apply()
+    }
+
+    fun loadProfiles(context: Context): MutableList<Profile> {
+        ensureMigrated(context)
+        val raw = prefs(context).getString(KEY_PROFILES, null) ?: return mutableListOf()
         return try {
             val arr = JSONArray(raw)
-            MutableList(arr.length()) { i -> KeyConfig.fromJson(arr.getJSONObject(i)) }
+            MutableList(arr.length()) { i -> Profile.fromJson(arr.getJSONObject(i)) }
         } catch (e: Exception) {
             mutableListOf()
         }
     }
 
+    fun saveProfiles(context: Context, profiles: List<Profile>) {
+        writeProfiles(context, profiles, activeProfileId(context))
+    }
+
+    fun activeProfileId(context: Context): String {
+        ensureMigrated(context)
+        val id = prefs(context).getString(KEY_ACTIVE, null)
+        if (id != null) return id
+        val first = loadProfiles(context).firstOrNull()
+        val fallback = first?.id ?: ""
+        prefs(context).edit().putString(KEY_ACTIVE, fallback).apply()
+        return fallback
+    }
+
+    fun activeProfile(context: Context): Profile {
+        val profiles = loadProfiles(context)
+        val id = activeProfileId(context)
+        profiles.firstOrNull { it.id == id }?.let { return it }
+        val first = profiles.firstOrNull() ?: Profile(name = "Default").also {
+            writeProfiles(context, listOf(it), it.id)
+        }
+        prefs(context).edit().putString(KEY_ACTIVE, first.id).apply()
+        return first
+    }
+
+    fun setActiveProfile(context: Context, id: String) {
+        val profiles = loadProfiles(context)
+        if (profiles.none { it.id == id }) return
+        prefs(context).edit().putString(KEY_ACTIVE, id).apply()
+    }
+
+    fun createProfile(context: Context, name: String): Profile {
+        val profiles = loadProfiles(context)
+        val profile = Profile(name = name)
+        profiles.add(profile)
+        writeProfiles(context, profiles, profile.id)
+        return profile
+    }
+
+    fun duplicateProfile(context: Context, id: String): Profile? {
+        val profiles = loadProfiles(context)
+        val source = profiles.firstOrNull { it.id == id } ?: return null
+        val copy = source.duplicate("${source.name} copy")
+        val idx = profiles.indexOfFirst { it.id == id }
+        profiles.add(idx + 1, copy)
+        writeProfiles(context, profiles, activeProfileId(context))
+        return copy
+    }
+
+    fun renameProfile(context: Context, id: String, name: String) {
+        val profiles = loadProfiles(context)
+        profiles.firstOrNull { it.id == id }?.let { it.name = name }
+        writeProfiles(context, profiles, activeProfileId(context))
+    }
+
+    /** Deletes a profile. Refuses to delete the last remaining one; re-points active if needed. */
+    fun deleteProfile(context: Context, id: String) {
+        val profiles = loadProfiles(context)
+        if (profiles.size <= 1) return
+        val wasActive = activeProfileId(context) == id
+        profiles.removeAll { it.id == id }
+        val newActive = if (wasActive) profiles.first().id else activeProfileId(context)
+        writeProfiles(context, profiles, newActive)
+    }
+
+    // --- Keys (operate on the active profile) ---------------------------------
+
+    fun load(context: Context): MutableList<KeyConfig> = activeProfile(context).keys
+
     fun save(context: Context, keys: List<KeyConfig>) {
-        val arr = JSONArray()
-        keys.forEach { arr.put(it.toJson()) }
-        prefs(context).edit().putString(KEY_LIST, arr.toString()).apply()
+        val profiles = loadProfiles(context)
+        val id = activeProfileId(context)
+        val profile = profiles.firstOrNull { it.id == id } ?: return
+        profile.keys.clear()
+        profile.keys.addAll(keys)
+        writeProfiles(context, profiles, id)
     }
 
     fun upsert(context: Context, key: KeyConfig) {
@@ -48,6 +157,8 @@ object KeyStore {
         list.removeAll { it.id == id }
         save(context, list)
     }
+
+    // --- Overlay chrome position memory ---------------------------------------
 
     /** Persists the last position the user dragged the edit toolbar to. */
     fun saveToolbarPosition(context: Context, x: Int, y: Int) {

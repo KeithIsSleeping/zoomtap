@@ -6,6 +6,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
+import android.widget.EditText
+import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -13,16 +16,20 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.screenkeys.app.data.KeyStore
 import com.screenkeys.app.databinding.ActivityMainBinding
-import com.screenkeys.app.model.KeyConfig
-import com.screenkeys.app.service.OverlayService
+import com.screenkeys.app.model.Profile
 import com.screenkeys.app.service.KeyAccessibilityService
-import com.screenkeys.app.ui.KeyAdapter
-import com.screenkeys.app.ui.KeyEditorDialog
+import com.screenkeys.app.service.OverlayService
+import com.screenkeys.app.ui.ProfileAdapter
 
+/**
+ * Profile manager: the app's home is a list of saved key presets ("profiles"). Tap one to make it
+ * active (the overlay always renders the active profile). Per-button editing happens on the overlay
+ * itself; from here you activate, edit, rename, duplicate or delete whole profiles.
+ */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
-    private lateinit var adapter: KeyAdapter
+    private lateinit var adapter: ProfileAdapter
 
     private var primaryAction: () -> Unit = {}
 
@@ -46,28 +53,19 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        adapter = KeyAdapter(
-            onEdit = { editKey(it) },
-            onDelete = { confirmDelete(it) },
-            onToggleEnabled = { key, enabled ->
-                key.enabled = enabled
-                KeyStore.upsert(this, key)
-                refreshServiceIfRunning()
-            }
+        adapter = ProfileAdapter(
+            activeIdProvider = { KeyStore.activeProfileId(this) },
+            onActivate = { activateProfile(it) },
+            onMenu = { profile, anchor -> showProfileMenu(profile, anchor) }
         )
-        binding.keyList.layoutManager = LinearLayoutManager(this)
-        binding.keyList.adapter = adapter
+        binding.profileList.layoutManager = LinearLayoutManager(this)
+        binding.profileList.adapter = adapter
 
         binding.serviceButton.setOnClickListener { toggleService() }
         binding.primaryButton.setOnClickListener { primaryAction() }
-        binding.addButton.setOnClickListener { addKey() }
-        binding.editModeButton.setOnClickListener { toggleEditMode() }
+        binding.newProfileButton.setOnClickListener { newProfile() }
 
         requestNotificationPermission()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
     }
 
     override fun onResume() {
@@ -82,19 +80,12 @@ class MainActivity : AppCompatActivity() {
 
         binding.serviceButton.text = if (running) "Stop overlay" else "Start overlay"
         binding.serviceButton.isEnabled = canOverlay
-        binding.editModeButton.isEnabled = running
 
-        val keys = KeyStore.load(this)
-        adapter.submit(keys)
-        binding.emptyText.visibility =
-            if (keys.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
+        adapter.submit(KeyStore.loadProfiles(this))
 
         val allReady = accEnabled && canOverlay
 
-        // Hide the whole setup card once everything is in place; it reappears automatically
-        // whenever a step regresses (e.g. accessibility gets turned off).
-        binding.setupCard.visibility =
-            if (allReady) android.view.View.GONE else android.view.View.VISIBLE
+        binding.setupCard.visibility = if (allReady) View.GONE else View.VISIBLE
 
         if (!allReady) {
             fun mark(done: Boolean) = if (done) "\u2713" else "\u2022"
@@ -108,15 +99,16 @@ class MainActivity : AppCompatActivity() {
                 !canOverlay -> setPrimary("Allow display over other apps") { requestOverlayPermission() }
             }
 
-            binding.hintText.visibility = android.view.View.VISIBLE
+            binding.hintText.visibility = View.VISIBLE
             binding.hintText.text =
                 "You only need to do this once \u2014 it won't repeat after a restart."
         }
 
-        val activeCount = keys.count { it.enabled }
+        val active = KeyStore.activeProfile(this)
+        val count = active.keys.size
+        val noun = if (count == 1) "button" else "buttons"
         val (dotColor, status) = when {
-            allReady && running ->
-                0xFF4CAF50.toInt() to if (activeCount == 1) "1 key active" else "$activeCount keys active"
+            allReady && running -> 0xFF4CAF50.toInt() to "${active.name} active \u2014 $count $noun"
             allReady -> 0xFF4CAF50.toInt() to "Ready \u2014 tap Start overlay"
             else -> 0xFFFF9800.toInt() to "Setup required"
         }
@@ -132,6 +124,109 @@ class MainActivity : AppCompatActivity() {
         binding.primaryButton.isEnabled = enabled
         primaryAction = action
     }
+
+    // --- Profile actions ------------------------------------------------------
+
+    private fun activateProfile(profile: Profile) {
+        KeyStore.setActiveProfile(this, profile.id)
+        refreshServiceIfRunning()
+        refreshUi()
+        Toast.makeText(this, "\u201C${profile.name}\u201D activated", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun editButtons(profile: Profile) {
+        KeyStore.setActiveProfile(this, profile.id)
+        if (!Settings.canDrawOverlays(this)) {
+            requestOverlayPermission()
+            return
+        }
+        OverlayService.enterEdit(this)
+        Toast.makeText(
+            this,
+            "Editing \u201C${profile.name}\u201D \u2014 drag to move, long-press a button for options",
+            Toast.LENGTH_LONG
+        ).show()
+        moveTaskToBack(true)
+    }
+
+    private fun showProfileMenu(profile: Profile, anchor: View) {
+        val canDelete = KeyStore.loadProfiles(this).size > 1
+        PopupMenu(this, anchor).apply {
+            menu.add(0, 1, 0, "Edit buttons")
+            menu.add(0, 2, 1, "Rename")
+            menu.add(0, 3, 2, "Duplicate")
+            menu.add(0, 4, 3, "Delete").isEnabled = canDelete
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> editButtons(profile)
+                    2 -> renameProfile(profile)
+                    3 -> duplicateProfile(profile)
+                    4 -> confirmDeleteProfile(profile)
+                }
+                true
+            }
+            show()
+        }
+    }
+
+    private fun newProfile() {
+        val suggested = Profile.nextName(KeyStore.loadProfiles(this))
+        promptName("New profile", suggested) { name ->
+            val profile = KeyStore.createProfile(this, name.ifBlank { suggested })
+            refreshServiceIfRunning()
+            refreshUi()
+            Toast.makeText(this, "\u201C${profile.name}\u201D created & activated", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun renameProfile(profile: Profile) {
+        promptName("Rename profile", profile.name) { name ->
+            if (name.isNotBlank()) {
+                KeyStore.renameProfile(this, profile.id, name)
+                refreshUi()
+            }
+        }
+    }
+
+    private fun duplicateProfile(profile: Profile) {
+        KeyStore.duplicateProfile(this, profile.id)
+        refreshUi()
+        Toast.makeText(this, "Duplicated \u201C${profile.name}\u201D", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun confirmDeleteProfile(profile: Profile) {
+        AlertDialog.Builder(this)
+            .setTitle("Delete profile")
+            .setMessage("Delete \u201C${profile.name}\u201D and its ${profile.keys.size} button(s)?")
+            .setPositiveButton("Delete") { _, _ ->
+                KeyStore.deleteProfile(this, profile.id)
+                refreshServiceIfRunning()
+                refreshUi()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun promptName(title: String, initial: String, onConfirm: (String) -> Unit) {
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val input = EditText(this).apply {
+            setText(initial)
+            setSelection(text.length)
+            setSingleLine()
+        }
+        val container = android.widget.FrameLayout(this).apply {
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(container)
+            .setPositiveButton("OK") { _, _ -> onConfirm(input.text.toString().trim()) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // --- Permissions / service ------------------------------------------------
 
     private fun openAccessibilitySettings() {
         runCatching {
@@ -152,87 +247,6 @@ class MainActivity : AppCompatActivity() {
             OverlayService.start(this)
         }
         binding.serviceButton.postDelayed({ refreshUi() }, 300)
-    }
-
-    private fun toggleEditMode() {
-        if (!OverlayService.isRunning) {
-            Toast.makeText(this, "Start the overlay first.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        startService(
-            Intent(this, OverlayService::class.java)
-                .setAction(OverlayService.ACTION_TOGGLE_EDIT)
-        )
-    }
-
-    private fun addKey() {
-        val existing = KeyStore.load(this)
-        val newKey = KeyConfig(
-            label = KeyConfig.nextLabel(existing),
-            backgroundColor = KeyConfig.nextColor(existing)
-        )
-        KeyEditorDialog.show(
-            context = this,
-            original = newKey,
-            onRecordTarget = { saved ->
-                KeyStore.upsert(this, saved)
-                refreshServiceIfRunning()
-                OverlayService.record(this, saved.id)
-                refreshUi()
-            },
-            onSave = { saved ->
-                KeyStore.upsert(this, saved)
-                refreshServiceIfRunning()
-                refreshUi()
-            }
-        )
-    }
-
-    private fun editKey(key: KeyConfig) {
-        val startedForEdit = !OverlayService.isRunning && Settings.canDrawOverlays(this)
-        var recording = false
-        OverlayService.beginEdit(this, key)
-        KeyEditorDialog.show(
-            context = this,
-            original = key,
-            onPreview = { preview -> OverlayService.preview(preview) },
-            onCancel = { OverlayService.preview(key) },
-            onClose = {
-                OverlayService.endEdit(key)
-                if (startedForEdit && !recording) OverlayService.stop(this)
-            },
-            onRecordTarget = { saved ->
-                recording = true
-                val current = KeyStore.load(this).firstOrNull { it.id == saved.id }
-                val merged = if (current != null)
-                    saved.copy(x = current.x, y = current.y, width = current.width, height = current.height) else saved
-                KeyStore.upsert(this, merged)
-                refreshServiceIfRunning()
-                OverlayService.record(this, merged.id)
-                refreshUi()
-            },
-            onSave = { saved ->
-                val current = KeyStore.load(this).firstOrNull { it.id == saved.id }
-                val merged = if (current != null)
-                    saved.copy(x = current.x, y = current.y, width = current.width, height = current.height) else saved
-                KeyStore.upsert(this, merged)
-                refreshServiceIfRunning()
-                refreshUi()
-            }
-        )
-    }
-
-    private fun confirmDelete(key: KeyConfig) {
-        AlertDialog.Builder(this)
-            .setTitle("Delete key")
-            .setMessage("Delete \"${key.label}\"?")
-            .setPositiveButton("Delete") { _, _ ->
-                KeyStore.delete(this, key.id)
-                refreshServiceIfRunning()
-                refreshUi()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     private fun refreshServiceIfRunning() {

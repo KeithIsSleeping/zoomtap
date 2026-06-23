@@ -107,12 +107,20 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             startRecording(it)
             pendingRecord = null
         }
+        if (pendingEnterEdit) {
+            setEditMode(true)
+            pendingEnterEdit = false
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_REFRESH -> reloadKeys()
             ACTION_TOGGLE_EDIT -> setEditMode(!editMode)
+            ACTION_ENTER_EDIT -> {
+                reloadKeys()
+                setEditMode(true)
+            }
             ACTION_OPEN -> openApp()
             ACTION_STOP -> {
                 stopSelf()
@@ -1045,6 +1053,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         @Volatile
         private var pendingRecord: String? = null
 
+        @Volatile
+        private var pendingEnterEdit = false
+
         /** Live-preview [config] on the overlay (in place, not persisted). */
         fun preview(config: KeyConfig) {
             instance?.applyPreview(config)
@@ -1092,6 +1103,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
         const val ACTION_REFRESH = "com.screenkeys.app.REFRESH"
         const val ACTION_TOGGLE_EDIT = "com.screenkeys.app.TOGGLE_EDIT"
+        const val ACTION_ENTER_EDIT = "com.screenkeys.app.ENTER_EDIT"
         const val ACTION_OPEN = "com.screenkeys.app.OPEN"
         const val ACTION_STOP = "com.screenkeys.app.STOP"
 
@@ -1109,6 +1121,21 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             context.startService(
                 Intent(context, OverlayService::class.java).setAction(ACTION_REFRESH)
             )
+        }
+
+        /**
+         * Brings the overlay into edit mode, starting it first if needed (overlay permission
+         * required). Reloads keys so a freshly-activated profile is reflected.
+         */
+        fun enterEdit(context: Context) {
+            if (isRunning) {
+                context.startService(
+                    Intent(context, OverlayService::class.java).setAction(ACTION_ENTER_EDIT)
+                )
+            } else if (Settings.canDrawOverlays(context)) {
+                pendingEnterEdit = true
+                start(context)
+            }
         }
 
         fun stop(context: Context) {
