@@ -20,7 +20,7 @@ data class KeyConfig(
     var targetX: Int = -1,
     var targetY: Int = -1,
     var enabled: Boolean = true,
-    var backgroundColor: Int = 0xCC3F51B5.toInt(),
+    var backgroundColor: Int = 0xFF3F51B5.toInt(),
     var textColor: Int = 0xFFFFFFFF.toInt(),
     var cornerRadius: Int = 24,
     var textSize: Int = 18,
@@ -66,12 +66,12 @@ data class KeyConfig(
          * swatches in the editor (black/white are excluded as auto-assigned defaults).
          */
         val DEFAULT_COLORS = listOf(
-            0xCC3F51B5.toInt(), // indigo
-            0xCCF44336.toInt(), // red
-            0xCC4CAF50.toInt(), // green
-            0xCCFF9800.toInt(), // orange
-            0xCC9C27B0.toInt(), // purple
-            0xCC00BCD4.toInt()  // cyan
+            0xFF3F51B5.toInt(), // indigo
+            0xFFF44336.toInt(), // red
+            0xFF4CAF50.toInt(), // green
+            0xFFFF9800.toInt(), // orange
+            0xFF9C27B0.toInt(), // purple
+            0xFF00BCD4.toInt()  // cyan
         )
 
         /**

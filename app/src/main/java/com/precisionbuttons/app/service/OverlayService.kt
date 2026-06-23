@@ -159,6 +159,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     override fun onDestroy() {
+        tearingDown = true
         handler.removeCallbacksAndMessages(null)
         cleanupRecordViews()
         removeKeyMenu()
@@ -827,13 +828,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 setColor(0xFF4CAF50.toInt())
-                cornerRadius = dp(9).toFloat()
+                cornerRadius = dp(8).toFloat()
             }
-            setPadding(dp(7), dp(7), dp(7), dp(7))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             isClickable = true
             contentDescription = "Done editing"
             setOnClickListener { setEditMode(false) }
-            layoutParams = LinearLayout.LayoutParams(dp(46), dp(40))
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(34))
         }
         bar.addView(rightDivider)
         bar.addView(doneCheck)
@@ -882,6 +883,32 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun removeKeyMenu() {
         keyMenu?.let { runCatching { wm.removeView(it) } }
         keyMenu = null
+        restoreChromeAfterPopup()
+    }
+
+    // While a long-press menu or customize panel is open, take the key + marker windows off the
+    // window stack so nothing can render above the popup. On some devices the popup is not reliably
+    // kept above its own anchor key by insertion order alone, so we remove the competing windows and
+    // rebuild them (from the store) once the popup closes. The customize panel keeps the key being
+    // edited so its live preview still updates.
+    private var chromeHidden = false
+    private var tearingDown = false
+
+    private fun hideChromeForPopup(keepKeyId: String?) {
+        val keep = keyViews.filter { it.config.id == keepKeyId }
+        keyViews.filter { it !in keep }.forEach { runCatching { wm.removeView(it) } }
+        keyViews.clear()
+        keyViews.addAll(keep)
+        removeTargetMarkers()
+        removeViewMarkers()
+        chromeHidden = true
+    }
+
+    private fun restoreChromeAfterPopup() {
+        if (!chromeHidden || tearingDown) return
+        if (keyMenu != null || customizePanel != null) return
+        chromeHidden = false
+        reloadKeys()
     }
 
     /** Translucent ripple for menu rows / panel taps, clipped to a rounded rect. */
@@ -977,6 +1004,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
         keyMenu = card
         runCatching { wm.addView(card, lp) }
+        hideChromeForPopup(null)
 
         card.post {
             val (sw, sh) = screenSize()
@@ -1031,14 +1059,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // --- In-overlay customize panel ------------------------------------------
 
     private val swatchPalette = listOf(
-        0xCC3F51B5.toInt(), 0xCCF44336.toInt(), 0xCC4CAF50.toInt(),
-        0xCCFF9800.toInt(), 0xCC9C27B0.toInt(), 0xCC00BCD4.toInt(),
+        0xFF3F51B5.toInt(), 0xFFF44336.toInt(), 0xFF4CAF50.toInt(),
+        0xFFFF9800.toInt(), 0xFF9C27B0.toInt(), 0xFF00BCD4.toInt(),
         0xFF000000.toInt(), 0xFFFFFFFF.toInt()
     )
 
     private fun removeCustomizePanel() {
         customizePanel?.let { runCatching { wm.removeView(it) } }
         customizePanel = null
+        restoreChromeAfterPopup()
     }
 
     /**
@@ -1199,6 +1228,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
         customizePanel = container
         runCatching { wm.addView(container, lp) }
+        hideChromeForPopup(config.id)
 
         // Cap the panel so tall content scrolls instead of covering the whole screen.
         container.post {
