@@ -50,6 +50,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private val tempEditIds = mutableSetOf<String>()
     private var controlHandle: TextView? = null
     private var controlHandleParams: WindowManager.LayoutParams? = null
+    private var handleOnRight = false
+    private var handleY = 0
     private var dismissScrim: View? = null
     private var dismissScrimParams: WindowManager.LayoutParams? = null
     private var editMode = false
@@ -119,6 +121,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         relayoutWithinBounds()
         controlHandle?.post {
             relayoutWithinBounds()
+            applyHandleAppearance()
             refreshTargetMarkers()
             refreshViewMarkers()
         }
@@ -427,7 +430,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun setEditMode(enabled: Boolean) {
         editMode = enabled
         keyViews.forEach { it.editMode = enabled }
-        controlHandle?.let { styleHandle(it) }
+        applyHandleAppearance()
         updateDismissScrim()
         refreshTargetMarkers()
         refreshViewMarkers()
@@ -762,24 +765,30 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     private fun addControlHandle() {
+        val density = resources.displayMetrics.density
         val handle = TextView(this).apply {
             gravity = Gravity.CENTER
             setTextColor(0xFFFFFFFF.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
         }
-        styleHandle(handle)
 
-        val size = (56 * resources.displayMetrics.density).toInt()
         val lp = WindowManager.LayoutParams(
-            size, size,
+            (20 * density).toInt(), (72 * density).toInt(),
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (16 * resources.displayMetrics.density).toInt()
-            y = (120 * resources.displayMetrics.density).toInt()
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+
+        controlHandle = handle
+        controlHandleParams = lp
+
+        val saved = KeyStore.loadHandlePosition(this)
+        if (saved != null) {
+            handleOnRight = saved.first == 1
+            handleY = saved.second
+        } else {
+            handleOnRight = false
+            handleY = (120 * density).toInt()
         }
 
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -798,7 +807,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         var startX = 0
         var startY = 0
         var dragging = false
-        val slop = (8 * resources.displayMetrics.density)
+        val slop = 8 * density
+        val openThreshold = 28 * density
 
         handle.setOnTouchListener { _, event ->
             when (event.action) {
@@ -819,23 +829,77 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                         runCatching { wm.updateViewLayout(handle, lp) }
                     }
                 }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (dragging) {
+                        val dx = event.rawX - downX
+                        val dy = event.rawY - downY
+                        val (sw, _) = screenSize()
+                        // A mostly-horizontal swipe inward expands into edit mode; otherwise the drag
+                        // just re-docks the tab to the nearest edge at the new height.
+                        val inwardOpen = !editMode && abs(dx) > abs(dy) && abs(dx) > openThreshold
+                        handleOnRight = (lp.x + lp.width / 2) >= sw / 2
+                        handleY = lp.y
+                        KeyStore.saveHandlePosition(this, if (handleOnRight) 1 else 0, handleY)
+                        if (inwardOpen) setEditMode(true) else applyHandleAppearance()
+                    }
+                }
             }
             gestures.onTouchEvent(event)
             true
         }
 
-        controlHandle = handle
-        controlHandleParams = lp
         runCatching { wm.addView(handle, lp) }
+        applyHandleAppearance()
     }
 
-    private fun styleHandle(handle: TextView) {
-        handle.text = if (editMode) "\u2713" else "\u270E"
-        handle.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(if (editMode) 0xFF4CAF50.toInt() else 0xCC3F51B5.toInt())
-            setStroke((2 * resources.displayMetrics.density).toInt(), 0xFFFFFFFF.toInt())
+    /**
+     * Renders the control handle. Outside edit mode it is a small translucent tab docked flush to
+     * the nearest screen edge (less obtrusive); a tap or an inward swipe opens edit mode. In edit
+     * mode it expands into an opaque round button so it's easy to tap to finish editing. The docked
+     * side and vertical position are remembered between sessions.
+     */
+    private fun applyHandleAppearance() {
+        val handle = controlHandle ?: return
+        val lp = controlHandleParams ?: return
+        val density = resources.displayMetrics.density
+        val (sw, sh) = screenSize()
+        if (editMode) {
+            val sz = (56 * density).toInt()
+            lp.width = sz
+            lp.height = sz
+            handle.alpha = 1f
+            handle.text = "\u2713"
+            handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            handle.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFF4CAF50.toInt())
+                setStroke((2 * density).toInt(), 0xFFFFFFFF.toInt())
+            }
+            lp.x = if (handleOnRight) sw - sz else 0
+            lp.y = handleY.coerceIn(0, max(0, sh - sz))
+        } else {
+            val w = (20 * density).toInt()
+            val h = (72 * density).toInt()
+            lp.width = w
+            lp.height = h
+            handle.alpha = 0.75f
+            handle.text = if (handleOnRight) "\u2039" else "\u203A"
+            handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            val r = 10 * density
+            val radii = if (handleOnRight)
+                floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
+            else
+                floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
+            handle.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0xCC3F51B5.toInt())
+                cornerRadii = radii
+                setStroke((1 * density).toInt(), 0x55FFFFFF)
+            }
+            lp.x = if (handleOnRight) sw - w else 0
+            lp.y = handleY.coerceIn(0, max(0, sh - h))
         }
+        runCatching { wm.updateViewLayout(handle, lp) }
     }
 
     private fun openApp() {
