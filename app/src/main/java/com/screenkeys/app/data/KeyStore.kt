@@ -152,8 +152,10 @@ object KeyStore {
         save(context, list)
     }
 
+    /** Removes a key. Refuses to delete the last one so a profile always keeps at least one button. */
     fun delete(context: Context, id: String) {
         val list = load(context)
+        if (list.size <= 1) return
         list.removeAll { it.id == id }
         save(context, list)
     }

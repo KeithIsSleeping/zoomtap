@@ -133,6 +133,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 setEditMode(true)
             }
             ACTION_OPEN -> openApp()
+            ACTION_ADD -> {
+                if (!editMode) setEditMode(true)
+                addKeyFromOverlay()
+            }
             ACTION_STOP -> {
                 stopSelf()
                 return START_NOT_STICKY
@@ -802,7 +806,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         bar.addView(dragHandle)
         bar.addView(divider)
         bar.addView(toolbarButton("Add") { addKeyFromOverlay() })
-        bar.addView(toolbarButton("Controls") { openApp() })
+        bar.addView(toolbarButton("Open") { openApp() })
         bar.addView(toolbarButton("Exit") { exitOverlay() })
 
         // A green check in its own column on the right confirms the edits and returns to the normal
@@ -1011,6 +1015,14 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     private fun deleteKey(config: KeyConfig) {
+        if (KeyStore.load(this).size <= 1) {
+            Toast.makeText(
+                this,
+                "Can\u2019t delete the last button \u2014 a profile needs at least one",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         KeyStore.delete(this, config.id)
         reloadKeys()
         Toast.makeText(this, "Deleted \u201C${config.label}\u201D", Toast.LENGTH_SHORT).show()
@@ -1311,6 +1323,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             .setOngoing(true)
             .setContentIntent(openIntent)
             .addAction(0, getString(editLabel), action(ACTION_TOGGLE_EDIT, 1))
+            .addAction(0, getString(R.string.action_add), action(ACTION_ADD, 4))
             .addAction(0, getString(R.string.action_open), action(ACTION_OPEN, 2))
             .addAction(0, getString(R.string.action_stop), action(ACTION_STOP, 3))
             .build()
@@ -1381,6 +1394,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         const val ACTION_TOGGLE_EDIT = "com.screenkeys.app.TOGGLE_EDIT"
         const val ACTION_ENTER_EDIT = "com.screenkeys.app.ENTER_EDIT"
         const val ACTION_OPEN = "com.screenkeys.app.OPEN"
+        const val ACTION_ADD = "com.screenkeys.app.ADD"
         const val ACTION_STOP = "com.screenkeys.app.STOP"
 
         const val ACTION_KEY_PRESSED = "com.screenkeys.app.KEY_PRESSED"

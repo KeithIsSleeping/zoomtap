@@ -127,7 +127,7 @@
         android:paddingBottom="10dp"
         android:textSize="12sp"
         android:alpha="0.7"
-        android:text="Tap a profile to make it active. Use \u2630 to edit its buttons, rename, duplicate or delete." />
+        android:text="Tap a profile to make it active. Use the \u22EE menu to edit its buttons, rename, duplicate or delete." />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/profileList"
