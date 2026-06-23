@@ -260,7 +260,7 @@ class OverlayKeyView(
                     startY = lp.y
                     moved = false
                     longPressed = false
-                    if (editMode) scheduleLongPress()
+                    scheduleLongPress()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -306,11 +306,16 @@ class OverlayKeyView(
         }
     }
 
-    /** While editing, a press held in place (without dragging) opens the key's action menu. */
+    /**
+     * A press held in place (without dragging) opens the key's action menu. In normal mode this also
+     * enters edit mode (handled by the listener), so a long-press is the single gesture for "edit
+     * this button"; in edit mode it just reopens the menu. The release that follows is suppressed by
+     * [longPressed] so it never also fires a tap.
+     */
     private fun scheduleLongPress() {
         clearLongPress()
         val r = Runnable {
-            if (!moved && editMode) {
+            if (!moved) {
                 longPressed = true
                 vibrate()
                 listener?.onKeyLongPressed(this, config)

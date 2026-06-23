@@ -1,6 +1,5 @@
 package com.screenkeys.app.service
 
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -13,7 +12,6 @@ import android.content.pm.ServiceInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.PixelFormat
-import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -26,7 +24,6 @@ import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.GestureDetector
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -34,6 +31,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -61,11 +59,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private lateinit var wm: WindowManager
     private val keyViews = mutableListOf<OverlayKeyView>()
     private val tempEditIds = mutableSetOf<String>()
-    private var controlHandle: TextView? = null
-    private var controlHandleParams: WindowManager.LayoutParams? = null
-    private var handleAnimator: ValueAnimator? = null
-    private var handleOnRight = false
-    private var handleY = 0
     private var dismissScrim: View? = null
     private var dismissScrimParams: WindowManager.LayoutParams? = null
     private var editMode = false
@@ -81,12 +74,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var editToolbar: View? = null
     private var keyMenu: View? = null
     private var customizePanel: View? = null
-
-    // The edge control handle is a drawer: a thin tab flush to the screen edge that widens
-    // (anchored to that edge) into an expanded tab while editing, then collapses back into the side.
-    private val handleCollapsedW get() = (20 * resources.displayMetrics.density).toInt()
-    private val handleExpandedW get() = (52 * resources.displayMetrics.density).toInt()
-    private val handleH get() = (72 * resources.displayMetrics.density).toInt()
 
     private class TargetMarker(
         val view: TargetCrosshairView,
@@ -122,7 +109,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         instance = this
         startInForeground()
         addDismissScrim()
-        addControlHandle()
         reloadKeys()
         pendingEdit?.let {
             enterKeyEdit(it)
@@ -159,11 +145,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         super.onConfigurationChanged(newConfig)
         // The screen dimensions change on rotation (e.g. games that force landscape). Re-clamp every
         // overlay into the new bounds so keys saved in one orientation aren't left off-screen in
-        // another. The control handle is posted as well to catch the settled display metrics.
+        // another. The scrim post defers the second pass until the display metrics have settled.
         relayoutWithinBounds()
-        controlHandle?.post {
+        dismissScrim?.post {
             relayoutWithinBounds()
-            applyHandleAppearance()
             refreshTargetMarkers()
             refreshViewMarkers()
         }
@@ -179,9 +164,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         editToolbar?.let { runCatching { wm.removeView(it) } }
         editToolbar = null
         removeAllKeyViews()
-        controlHandle?.let { runCatching { wm.removeView(it) } }
-        controlHandle = null
-        controlHandleParams = null
         dismissScrim?.let { runCatching { wm.removeView(it) } }
         dismissScrim = null
         dismissScrimParams = null
@@ -215,7 +197,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     /**
      * Clamps every overlay so it stays fully on screen in the current orientation. Key views are
      * positioned from their saved config (the stored position is never mutated, so rotating back
-     * restores the original layout); the control handle is clamped from its live position.
+     * restores the original layout).
      */
     private fun relayoutWithinBounds() {
         val (sw, sh) = screenSize()
@@ -224,13 +206,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             lp.x = v.config.x.coerceIn(0, max(0, sw - lp.width))
             lp.y = v.config.y.coerceIn(0, max(0, sh - lp.height))
             runCatching { wm.updateViewLayout(v, lp) }
-        }
-        val handle = controlHandle
-        val handleLp = controlHandleParams
-        if (handle != null && handleLp != null) {
-            handleLp.x = handleLp.x.coerceIn(0, max(0, sw - handleLp.width))
-            handleLp.y = handleLp.y.coerceIn(0, max(0, sh - handleLp.height))
-            runCatching { wm.updateViewLayout(handle, handleLp) }
         }
     }
 
@@ -323,6 +298,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     override fun onKeyLongPressed(view: OverlayKeyView, config: KeyConfig) {
+        if (!editMode) setEditMode(true)
         showKeyMenu(view, config)
     }
 
@@ -518,7 +494,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             removeCustomizePanel()
         }
         keyViews.forEach { it.editMode = enabled }
-        applyHandleAppearance()
         updateDismissScrim()
         refreshTargetMarkers()
         refreshViewMarkers()
@@ -828,8 +803,36 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         bar.addView(divider)
         bar.addView(toolbarButton("Add") { addKeyFromOverlay() })
         bar.addView(toolbarButton("Controls") { openApp() })
-        bar.addView(toolbarButton("Exit") { exitOverlay() }
-            .apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 })
+        bar.addView(toolbarButton("Exit") { exitOverlay() })
+
+        // A green check in its own column on the right confirms the edits and returns to the normal
+        // (read-only) keys. Tapping empty space does the same, but this makes "I'm done" obvious.
+        val rightDivider = View(this).apply {
+            setBackgroundColor(0x55FFFFFF)
+            layoutParams = LinearLayout.LayoutParams(dp(1), LinearLayout.LayoutParams.MATCH_PARENT).apply {
+                topMargin = dp(2)
+                bottomMargin = dp(2)
+                marginStart = dp(2)
+                marginEnd = dp(8)
+            }
+        }
+        val doneCheck = ImageView(this).apply {
+            setImageDrawable(getDrawable(R.drawable.ic_check))
+            imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0xFF4CAF50.toInt())
+                cornerRadius = dp(9).toFloat()
+            }
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            isClickable = true
+            contentDescription = "Done editing"
+            setOnClickListener { setEditMode(false) }
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(40))
+        }
+        bar.addView(rightDivider)
+        bar.addView(doneCheck)
 
         val saved = KeyStore.loadToolbarPosition(this)
         if (saved != null) {
@@ -1245,191 +1248,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         }
-
-    private fun addControlHandle() {
-        val density = resources.displayMetrics.density
-        val handle = TextView(this).apply {
-            gravity = Gravity.CENTER
-            setTextColor(0xFFFFFFFF.toInt())
-        }
-
-        val lp = WindowManager.LayoutParams(
-            handleCollapsedW, handleH,
-            overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
-
-        controlHandle = handle
-        controlHandleParams = lp
-
-        val saved = KeyStore.loadHandlePosition(this)
-        if (saved != null) {
-            handleOnRight = saved.first == 1
-            handleY = saved.second
-        } else {
-            handleOnRight = false
-            handleY = (120 * density).toInt()
-        }
-
-        // Long-press opens the full app; a flag suppresses the release-tap toggle in that case.
-        var longPressed = false
-        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onLongPress(e: MotionEvent) {
-                longPressed = true
-                openApp()
-            }
-        })
-
-        // Drag modes, chosen once the finger passes the slop:
-        //  - EXPAND: a mostly-horizontal pull away from the docked edge widens the tab in place
-        //    (like opening a drawer); any inward pull opens edit mode on release.
-        //  - MOVE: any other drag freely repositions the tab and re-docks it to the nearest edge,
-        //    so it can be moved up/down or carried to the other side.
-        // A plain tap (no drag) toggles edit mode immediately on release — no double-tap wait.
-        val modeNone = 0; val modeExpand = 1; val modeMove = 2
-        var downX = 0f
-        var downY = 0f
-        var startX = 0
-        var startY = 0
-        var mode = modeNone
-        var dockedRightAtDown = false
-        val slop = 8 * density
-
-        handle.setOnTouchListener { _, event ->
-            val (sw, sh) = screenSize()
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = event.rawX
-                    downY = event.rawY
-                    startX = lp.x
-                    startY = lp.y
-                    mode = modeNone
-                    longPressed = false
-                    dockedRightAtDown = handleOnRight
-                    handleAnimator?.cancel()
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - downX
-                    val dy = event.rawY - downY
-                    if (mode == modeNone && (abs(dx) > slop || abs(dy) > slop)) {
-                        val inward = if (dockedRightAtDown) dx < 0 else dx > 0
-                        mode = if (abs(dx) > abs(dy) && inward) modeExpand else modeMove
-                    }
-                    when (mode) {
-                        modeExpand -> {
-                            // Grow the tab inward from the edge; width tracks the pull distance.
-                            val pull = if (dockedRightAtDown) -dx else dx
-                            val w = (handleCollapsedW + pull.toInt())
-                                .coerceIn(handleCollapsedW, handleExpandedW)
-                            lp.width = w
-                            lp.x = if (dockedRightAtDown) sw - w else 0
-                            lp.y = startY
-                            runCatching { wm.updateViewLayout(handle, lp) }
-                        }
-                        modeMove -> {
-                            lp.x = startX + dx.toInt()
-                            lp.y = startY + dy.toInt()
-                            runCatching { wm.updateViewLayout(handle, lp) }
-                        }
-                    }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    when (mode) {
-                        // Tap: toggle instantly (unless a long-press already opened the app).
-                        modeNone -> if (!longPressed) setEditMode(!editMode)
-                        // Any inward drawer pull opens edit mode; if already editing, just settle.
-                        modeExpand -> if (!editMode) setEditMode(true) else applyHandleAppearance()
-                        modeMove -> {
-                            handleOnRight = (lp.x + lp.width / 2) >= sw / 2
-                            handleY = lp.y.coerceIn(0, max(0, sh - lp.height))
-                            KeyStore.saveHandlePosition(this, if (handleOnRight) 1 else 0, handleY)
-                            applyHandleAppearance()
-                        }
-                    }
-                }
-            }
-            gestures.onTouchEvent(event)
-            true
-        }
-
-        runCatching { wm.addView(handle, lp) }
-        applyHandleAppearance()
-    }
-
-    /**
-     * Renders the control handle as an edge-docked drawer. Outside edit mode it is a thin
-     * translucent tab flush to the nearest screen edge showing a pencil icon, so its purpose (open
-     * editing) reads at a glance; a tap or inward pull opens edit mode. In edit mode it widens in
-     * place into an opaque tab, still flush to the same edge, showing a check to finish editing.
-     * Only the width changes between states so it visually expands/collapses into the side. The
-     * docked side and vertical position are remembered between sessions.
-     */
-    private fun applyHandleAppearance() {
-        val handle = controlHandle ?: return
-        val lp = controlHandleParams ?: return
-        val density = resources.displayMetrics.density
-        val sh = screenSize().second
-        lp.height = handleH
-        val r = 12 * density
-        // Round only the inner side so the tab reads as attached to the edge it docks against.
-        val radii = if (handleOnRight)
-            floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
-        else
-            floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
-        handle.foregroundGravity = Gravity.CENTER
-        val targetW: Int
-        if (editMode) {
-            targetW = handleExpandedW
-            handle.alpha = 1f
-            handle.foreground = getDrawable(R.drawable.ic_check)
-            handle.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(0xFF4CAF50.toInt())
-                cornerRadii = radii
-                setStroke((1 * density).toInt(), 0x66FFFFFF)
-            }
-        } else {
-            targetW = handleCollapsedW
-            handle.alpha = 0.85f
-            handle.foreground = getDrawable(R.drawable.ic_edit)
-            handle.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(0xCC3F51B5.toInt())
-                cornerRadii = radii
-                setStroke((1 * density).toInt(), 0x55FFFFFF)
-            }
-        }
-        lp.y = handleY.coerceIn(0, max(0, sh - handleH))
-        animateHandleWidth(targetW)
-    }
-
-    /** Slides the handle open/closed by animating only its width, keeping it flush to its edge. */
-    private fun animateHandleWidth(targetW: Int) {
-        val handle = controlHandle ?: return
-        val lp = controlHandleParams ?: return
-        handleAnimator?.cancel()
-        val (sw, _) = screenSize()
-        fun place(w: Int) {
-            lp.width = w
-            lp.x = if (handleOnRight) sw - w else 0
-            runCatching { wm.updateViewLayout(handle, lp) }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                handle.systemGestureExclusionRects = listOf(Rect(0, 0, w, handle.height))
-            }
-        }
-        val startW = lp.width
-        if (startW == targetW || !handle.isAttachedToWindow) {
-            place(targetW)
-            return
-        }
-        handleAnimator = ValueAnimator.ofInt(startW, targetW).apply {
-            duration = 160
-            addUpdateListener { place(it.animatedValue as Int) }
-            start()
-        }
-    }
 
     private fun openApp() {
         val intent = Intent(this, MainActivity::class.java)
