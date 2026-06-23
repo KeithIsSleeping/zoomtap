@@ -68,6 +68,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var dismissScrimParams: WindowManager.LayoutParams? = null
     private var editMode = false
     private var injecting = false
+    private var hidden = false
+    private var restoreHandle: TextView? = null
+    private var restoreHandleParams: WindowManager.LayoutParams? = null
 
     private var recordingKeyId: String? = null
     private var recordBar: View? = null
@@ -129,6 +132,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             ACTION_REFRESH -> reloadKeys()
             ACTION_TOGGLE_EDIT -> setEditMode(!editMode)
             ACTION_ENTER_EDIT -> {
+                if (hidden) setHidden(false)
                 reloadKeys()
                 setEditMode(true)
             }
@@ -163,6 +167,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         removeViewMarkers()
         editToolbar?.let { runCatching { wm.removeView(it) } }
         editToolbar = null
+        removeRestoreHandle()
         removeAllKeyViews()
         controlHandle?.let { runCatching { wm.removeView(it) } }
         controlHandle = null
@@ -182,6 +187,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         removeAllKeyViews()
         KeyStore.load(this).filter { it.enabled }.forEach { addKeyView(it) }
         setEditMode(editMode)
+        if (hidden) keyViews.forEach { it.visibility = View.GONE }
     }
 
     /** Returns the current display size in pixels for the active rotation. */
@@ -216,6 +222,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             handleLp.x = handleLp.x.coerceIn(0, max(0, sw - handleLp.width))
             handleLp.y = handleLp.y.coerceIn(0, max(0, sh - handleLp.height))
             runCatching { wm.updateViewLayout(handle, handleLp) }
+        }
+        val pill = restoreHandle
+        val pillLp = restoreHandleParams
+        if (pill != null && pillLp != null) {
+            pillLp.x = if (handleOnRight) sw - pillLp.width else 0
+            pillLp.y = handleY.coerceIn(0, max(0, sh - pillLp.height))
+            runCatching { wm.updateViewLayout(pill, pillLp) }
         }
     }
 
@@ -477,6 +490,81 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     /**
+     * Hides every key and all overlay chrome (control tab, crosshairs, edit UI) so the screen is
+     * completely clear, leaving only a small translucent "eye" pill docked to the edge. Tapping the
+     * pill restores everything. The hidden flag lives only in memory, so restarting the overlay
+     * always comes back visible.
+     */
+    private fun setHidden(enabled: Boolean) {
+        if (hidden == enabled) return
+        hidden = enabled
+        if (enabled) {
+            if (editMode) setEditMode(false)
+            removeKeyMenu()
+            removeCustomizePanel()
+            removeViewMarkers()
+            keyViews.forEach { it.visibility = View.GONE }
+            controlHandle?.visibility = View.GONE
+            showRestoreHandle()
+            Toast.makeText(this, "Buttons hidden \u2014 tap the eye to show them", Toast.LENGTH_SHORT).show()
+        } else {
+            removeRestoreHandle()
+            keyViews.forEach { it.visibility = View.VISIBLE }
+            controlHandle?.visibility = View.VISIBLE
+            refreshViewMarkers()
+        }
+        updateNotification()
+    }
+
+    /** Small translucent pill that re-shows everything after [setHidden]; docked like the tab. */
+    private fun showRestoreHandle() {
+        removeRestoreHandle()
+        val density = resources.displayMetrics.density
+        val w = (30 * density).toInt()
+        val h = (44 * density).toInt()
+        val (sw, sh) = screenSize()
+        val r = 12 * density
+        val radii = if (handleOnRight)
+            floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
+        else
+            floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
+        val pill = TextView(this).apply {
+            gravity = Gravity.CENTER
+            text = "\uD83D\uDC41"
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            alpha = 0.5f
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0xCC222228.toInt())
+                cornerRadii = radii
+                setStroke((1 * density).toInt(), 0x55FFFFFF)
+            }
+            setOnClickListener { setHidden(false) }
+        }
+        val lp = WindowManager.LayoutParams(
+            w, h,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = if (handleOnRight) sw - w else 0
+            y = handleY.coerceIn(0, max(0, sh - h))
+        }
+        restoreHandle = pill
+        restoreHandleParams = lp
+        runCatching { wm.addView(pill, lp) }
+    }
+
+    private fun removeRestoreHandle() {
+        restoreHandle?.let { runCatching { wm.removeView(it) } }
+        restoreHandle = null
+        restoreHandleParams = null
+    }
+
+    /**
      * Full-screen, transparent window kept beneath every interactive overlay (added first in
      * [onCreate]). It is touchable only while editing, so a tap that misses a key, target crosshair
      * or the toolbar lands here and exits edit mode. Outside edit mode it is non-touchable, letting
@@ -542,7 +630,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
      */
     private fun refreshViewMarkers() {
         removeViewMarkers()
-        if (editMode) return
+        if (editMode || hidden) return
         val density = resources.displayMetrics.density
         val size = (38 * density).toInt()
         val (sw, sh) = screenSize()
@@ -765,7 +853,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
         bar.addView(dragHandle)
         bar.addView(divider)
-        bar.addView(toolbarButton("\u2795 Add button") { addKeyFromOverlay() })
+        bar.addView(toolbarButton("\u2795 Add") { addKeyFromOverlay() })
+        bar.addView(toolbarButton("\uD83D\uDE48 Hide") { setHidden(true) })
         bar.addView(toolbarButton("\u2630 Controls") { openApp() }
             .apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 })
 
