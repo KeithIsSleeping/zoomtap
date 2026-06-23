@@ -10,10 +10,14 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
@@ -21,22 +25,27 @@ import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.GestureDetector
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.screenkeys.app.MainActivity
 import com.screenkeys.app.R
 import com.screenkeys.app.data.KeyStore
+import com.screenkeys.app.databinding.DialogKeyEditorBinding
 import com.screenkeys.app.model.KeyConfig
 import com.screenkeys.app.widget.DragHandleView
 import com.screenkeys.app.widget.OverlayKeyView
 import com.screenkeys.app.widget.TargetCrosshairView
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -67,6 +76,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private val targetMarkers = mutableListOf<TargetMarker>()
     private val viewMarkers = mutableListOf<View>()
     private var editToolbar: View? = null
+    private var keyMenu: View? = null
+    private var customizePanel: View? = null
 
     // The edge control handle is a drawer: a thin tab flush to the screen edge that widens
     // (anchored to that edge) into an expanded tab while editing, then collapses back into the side.
@@ -146,6 +157,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onDestroy() {
         cleanupRecordViews()
+        removeKeyMenu()
+        removeCustomizePanel()
         removeTargetMarkers()
         removeViewMarkers()
         editToolbar?.let { runCatching { wm.removeView(it) } }
@@ -292,6 +305,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             putExtra(EXTRA_KEY_ID, config.id)
             putExtra(EXTRA_KEY_LABEL, config.label)
         })
+    }
+
+    override fun onKeyLongPressed(view: OverlayKeyView, config: KeyConfig) {
+        showKeyMenu(view, config)
     }
 
     /**
@@ -446,6 +463,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     private fun setEditMode(enabled: Boolean) {
         editMode = enabled
+        if (!enabled) {
+            removeKeyMenu()
+            removeCustomizePanel()
+        }
         keyViews.forEach { it.editMode = enabled }
         applyHandleAppearance()
         updateDismissScrim()
@@ -475,7 +496,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         ).apply { gravity = Gravity.TOP or Gravity.START }
 
         scrim.setOnTouchListener { _, e ->
-            if (editMode && e.action == MotionEvent.ACTION_UP) setEditMode(false)
+            if (e.action == MotionEvent.ACTION_UP) {
+                when {
+                    keyMenu != null -> removeKeyMenu()
+                    customizePanel != null -> removeCustomizePanel()
+                    editMode -> setEditMode(false)
+                }
+            }
             true
         }
 
@@ -780,6 +807,382 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         reloadKeys()
         Toast.makeText(this, "Button added \u2014 drag it and its \u2316 target into place", Toast.LENGTH_SHORT).show()
     }
+
+    // --- Per-key action menu (long-press) ------------------------------------
+
+    private fun removeKeyMenu() {
+        keyMenu?.let { runCatching { wm.removeView(it) } }
+        keyMenu = null
+    }
+
+    /** Translucent ripple for menu rows / panel taps, clipped to a rounded rect. */
+    private fun rippleBackground(): Drawable {
+        val density = resources.displayMetrics.density
+        val mask = GradientDrawable().apply {
+            setColor(0xFFFFFFFF.toInt())
+            cornerRadius = 10 * density
+        }
+        return RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null, mask)
+    }
+
+    /**
+     * Compact rounded card anchored to a key while editing, opened by long-pressing the key. Lists
+     * the per-button actions (Customize / Duplicate / Set target / Delete) so everything can be done
+     * from the overlay without opening the app.
+     */
+    private fun showKeyMenu(keyView: OverlayKeyView, config: KeyConfig) {
+        removeKeyMenu()
+        removeCustomizePanel()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0xF21F1F24.toInt())
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), 0x33FFFFFF)
+            }
+            elevation = dp(10).toFloat()
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+        }
+
+        val header = TextView(this).apply {
+            text = config.label.ifBlank { "Button" }
+            setTextColor(0xFFBBBBBB.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(typeface, Typeface.BOLD)
+            isAllCaps = true
+            letterSpacing = 0.06f
+            setPadding(dp(16), dp(4), dp(16), dp(8))
+        }
+        card.addView(header)
+
+        fun item(glyph: String, text: String, destructive: Boolean, onClick: () -> Unit) {
+            val row = TextView(this).apply {
+                this.text = "$glyph\u2002\u2002$text"
+                setTextColor(if (destructive) 0xFFFF6B6B.toInt() else 0xFFFFFFFF.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(13), dp(36), dp(13))
+                isClickable = true
+                background = rippleBackground()
+                setOnClickListener {
+                    removeKeyMenu()
+                    onClick()
+                }
+            }
+            card.addView(
+                row,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        item("\u270E", "Customize", false) { showCustomizePanel(config) }
+        item("\u29C9", "Duplicate", false) { duplicateKey(config) }
+        item("\u2316", if (config.targetX >= 0) "Move tap target" else "Set tap target", false) {
+            startRecording(config.id)
+        }
+        item("\u2715", "Delete", true) { deleteKey(config) }
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+
+        card.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_OUTSIDE) {
+                removeKeyMenu()
+            }
+            false
+        }
+
+        keyMenu = card
+        runCatching { wm.addView(card, lp) }
+
+        card.post {
+            val (sw, sh) = screenSize()
+            val klp = keyView.params
+            val kx = klp?.x ?: config.x
+            val ky = klp?.y ?: config.y
+            val kw = klp?.width ?: config.width
+            val kh = klp?.height ?: config.height
+            var x = kx + kw / 2 - card.width / 2
+            var y = ky + kh + dp(8)
+            if (y + card.height > sh - dp(8)) y = ky - card.height - dp(8)
+            x = x.coerceIn(dp(8), max(dp(8), sw - card.width - dp(8)))
+            y = y.coerceIn(dp(8), max(dp(8), sh - card.height - dp(8)))
+            lp.x = x
+            lp.y = y
+            runCatching { wm.updateViewLayout(card, lp) }
+        }
+    }
+
+    private fun duplicateKey(config: KeyConfig) {
+        val existing = KeyStore.load(this)
+        val (sw, sh) = screenSize()
+        val copy = config.copy(
+            id = UUID.randomUUID().toString(),
+            label = KeyConfig.nextLabel(existing),
+            x = (config.x + (40 * resources.displayMetrics.density).toInt())
+                .coerceIn(0, max(0, sw - config.width)),
+            y = (config.y + (40 * resources.displayMetrics.density).toInt())
+                .coerceIn(0, max(0, sh - config.height)),
+            targetX = -1,
+            targetY = -1
+        )
+        KeyStore.upsert(this, copy)
+        reloadKeys()
+        Toast.makeText(this, "Duplicated \u2014 drag the copy into place", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun deleteKey(config: KeyConfig) {
+        KeyStore.delete(this, config.id)
+        reloadKeys()
+        Toast.makeText(this, "Deleted \u201C${config.label}\u201D", Toast.LENGTH_SHORT).show()
+    }
+
+    // --- In-overlay customize panel ------------------------------------------
+
+    private val swatchPalette = listOf(
+        0xCC3F51B5.toInt(), 0xCCF44336.toInt(), 0xCC4CAF50.toInt(),
+        0xCCFF9800.toInt(), 0xCC9C27B0.toInt(), 0xCC00BCD4.toInt(),
+        0xFF000000.toInt(), 0xFFFFFFFF.toInt()
+    )
+
+    private fun removeCustomizePanel() {
+        customizePanel?.let { runCatching { wm.removeView(it) } }
+        customizePanel = null
+    }
+
+    /**
+     * Bottom-docked panel for editing a single key (name, colours, opacity, corner radius, text
+     * size) entirely on the overlay, with live preview on the on-screen key. "Set tap target"
+     * hands off to the existing record flow; "Done" persists and closes.
+     */
+    private fun showCustomizePanel(config: KeyConfig) {
+        removeKeyMenu()
+        removeCustomizePanel()
+        val keyView = keyViews.firstOrNull { it.config.id == config.id }
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        // Base the working draft on the live key so its current dragged position/size is preserved.
+        val draft = (keyView?.config ?: config).copy()
+        fun preview() {
+            val kv = keyView ?: return
+            val live = kv.config
+            kv.updateFromConfig(draft.copy(x = live.x, y = live.y, width = live.width, height = live.height))
+        }
+
+        val binding = DialogKeyEditorBinding.inflate(LayoutInflater.from(this))
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0xFA17171B.toInt())
+                cornerRadii = floatArrayOf(
+                    dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(),
+                    0f, 0f, 0f, 0f
+                )
+            }
+            elevation = dp(16).toFloat()
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(14), dp(12), dp(6))
+        }
+        val title = TextView(this).apply {
+            text = "Customize"
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val close = TextView(this).apply {
+            text = "\u2715"
+            setTextColor(0xFFBBBBBB.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            isClickable = true
+            background = rippleBackground()
+            setOnClickListener { commitCustomize(draft); removeCustomizePanel() }
+        }
+        header.addView(title)
+        header.addView(close)
+        container.addView(header)
+
+        // The editor content (a ScrollView) flexes to fill, so it scrolls if the panel is capped.
+        container.addView(
+            binding.root,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(16))
+        }
+        val done = Button(this).apply {
+            text = "Done"
+            isAllCaps = false
+            setOnClickListener { commitCustomize(draft); removeCustomizePanel() }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        footer.addView(done)
+        container.addView(footer)
+
+        // --- Wire the editor controls to the draft + live preview ---
+        binding.tapHint.setTextColor(0xFF9A9AA0.toInt())
+        binding.targetStatus.setTextColor(0xFFE0E0E0.toInt())
+        binding.targetStatus.text = if (draft.targetX >= 0 && draft.targetY >= 0)
+            "Tap target set (${draft.targetX}, ${draft.targetY})"
+        else "Taps where the button sits"
+        binding.recordButton.text = if (draft.targetX >= 0) "Move tap target" else "Set tap target"
+        binding.recordButton.setOnClickListener {
+            draft.label = binding.labelInput.text.toString()
+            commitCustomize(draft)
+            removeCustomizePanel()
+            startRecording(draft.id)
+        }
+
+        binding.labelInput.setText(draft.label)
+        binding.labelInput.setTextColor(0xFFFFFFFF.toInt())
+        binding.labelInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                draft.label = s?.toString().orEmpty()
+                preview()
+            }
+        })
+
+        binding.textSizeBar.progress = draft.textSize
+        binding.textSizeValue.setTextColor(0xFFE0E0E0.toInt())
+        binding.textSizeValue.text = "Text size: ${draft.textSize}sp"
+        binding.textSizeBar.setOnSeekBarChangeListener(seekListener {
+            val v = max(8, it)
+            draft.textSize = v
+            binding.textSizeValue.text = "Text size: ${v}sp"
+            preview()
+        })
+
+        binding.radiusBar.progress = draft.cornerRadius
+        binding.radiusValue.setTextColor(0xFFE0E0E0.toInt())
+        binding.radiusValue.text = "Corner radius: ${draft.cornerRadius}dp"
+        binding.radiusBar.setOnSeekBarChangeListener(seekListener {
+            draft.cornerRadius = it
+            binding.radiusValue.text = "Corner radius: ${it}dp"
+            preview()
+        })
+
+        binding.opacityBar.progress = draft.opacity
+        binding.opacityValue.setTextColor(0xFFE0E0E0.toInt())
+        binding.opacityValue.text = "Opacity: ${draft.opacity}%"
+        binding.opacityBar.setOnSeekBarChangeListener(seekListener {
+            val v = max(15, it)
+            draft.opacity = v
+            binding.opacityValue.text = "Opacity: ${v}%"
+            preview()
+        })
+
+        buildSwatches(binding.bgColorRow, draft.backgroundColor) { draft.backgroundColor = it; preview() }
+        buildSwatches(binding.textColorRow, draft.textColor) { draft.textColor = it; preview() }
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+
+        container.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_OUTSIDE) {
+                commitCustomize(draft)
+                removeCustomizePanel()
+            }
+            false
+        }
+
+        customizePanel = container
+        runCatching { wm.addView(container, lp) }
+
+        // Cap the panel so tall content scrolls instead of covering the whole screen.
+        container.post {
+            val sh = screenSize().second
+            val maxH = (sh * 0.72f).toInt()
+            if (container.height > maxH) {
+                val svParams = binding.root.layoutParams
+                svParams.height = (maxH - header.height - footer.height).coerceAtLeast(dp(120))
+                binding.root.layoutParams = svParams
+                lp.height = maxH
+                binding.root.requestLayout()
+                runCatching { wm.updateViewLayout(container, lp) }
+            }
+        }
+    }
+
+    private fun commitCustomize(draft: KeyConfig) {
+        val live = keyViews.firstOrNull { it.config.id == draft.id }?.config
+        val merged = if (live != null)
+            draft.copy(x = live.x, y = live.y, width = live.width, height = live.height) else draft
+        KeyStore.upsert(this, merged)
+        keyViews.firstOrNull { it.config.id == merged.id }?.updateFromConfig(merged.copy())
+        refreshTargetMarkers()
+        refreshViewMarkers()
+    }
+
+    private fun buildSwatches(row: LinearLayout, selected: Int, onPick: (Int) -> Unit) {
+        row.removeAllViews()
+        val density = resources.displayMetrics.density
+        val sizePx = (40 * density).toInt()
+        val marginPx = (6 * density).toInt()
+        val swatches = mutableListOf<View>()
+
+        fun refresh(picked: Int) {
+            swatches.forEachIndexed { i, v ->
+                v.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(swatchPalette[i])
+                    val isPicked = swatchPalette[i] == picked
+                    val strokeColor = if (isPicked) 0xFFFFFFFF.toInt() else 0x33FFFFFF
+                    setStroke((if (isPicked) 3 else 1).times(density).toInt(), strokeColor)
+                }
+            }
+        }
+
+        swatchPalette.forEach { color ->
+            val v = View(this)
+            v.layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply { marginEnd = marginPx }
+            v.setOnClickListener { onPick(color); refresh(color) }
+            row.addView(v)
+            swatches.add(v)
+        }
+        refresh(selected)
+    }
+
+    private fun seekListener(onChange: (Int) -> Unit) =
+        object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) = onChange(progress)
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        }
 
     private fun addControlHandle() {
         val density = resources.displayMetrics.density

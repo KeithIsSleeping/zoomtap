@@ -42,6 +42,7 @@ class OverlayKeyView(
     interface Listener {
         fun onConfigChanged(view: OverlayKeyView, config: KeyConfig)
         fun onKeyPressed(config: KeyConfig)
+        fun onKeyLongPressed(view: OverlayKeyView, config: KeyConfig)
     }
 
     var listener: Listener? = null
@@ -129,6 +130,17 @@ class OverlayKeyView(
         label.setTextColor(config.textColor)
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize.toFloat())
         styleHandles()
+    }
+
+    /**
+     * Replaces this key's [config] and re-applies both its window size/position and visual style.
+     * Used by the in-overlay customize panel to live-preview edits (name, colour, opacity, corner
+     * radius, text size, and width/height) directly on the on-screen key.
+     */
+    fun updateFromConfig(newConfig: KeyConfig) {
+        config = newConfig
+        applyWindowGeometry()
+        applyConfig()
     }
 
     // --- Resize handle styling ---
@@ -233,6 +245,9 @@ class OverlayKeyView(
     private var startX = 0
     private var startY = 0
     private var moved = false
+    private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
+    private var longPressRunnable: Runnable? = null
+    private var longPressed = false
 
     private fun setupBodyTouch() {
         body.setOnTouchListener { _, event ->
@@ -244,13 +259,18 @@ class OverlayKeyView(
                     startX = lp.x
                     startY = lp.y
                     moved = false
+                    longPressed = false
+                    if (editMode) scheduleLongPress()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downRawX).toInt()
                     val dy = (event.rawY - downRawY).toInt()
-                    if (abs(dx) > touchSlop || abs(dy) > touchSlop) moved = true
-                    if (editMode && moved) {
+                    if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                        moved = true
+                        clearLongPress()
+                    }
+                    if (editMode && moved && !longPressed) {
                         lp.x = startX + dx
                         lp.y = startY + dy
                         wm?.updateViewLayout(this, lp)
@@ -258,21 +278,51 @@ class OverlayKeyView(
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) {
-                        if (!editMode) {
-                            vibrate()
-                            listener?.onKeyPressed(config)
+                    clearLongPress()
+                    when {
+                        longPressed -> Unit
+                        !moved -> {
+                            if (!editMode) {
+                                vibrate()
+                                listener?.onKeyPressed(config)
+                            }
                         }
-                    } else if (editMode) {
-                        config.x = lp.x + edgePadPx
-                        config.y = lp.y + edgePadPx
-                        listener?.onConfigChanged(this, config)
+                        editMode -> {
+                            config.x = lp.x + edgePadPx
+                            config.y = lp.y + edgePadPx
+                            listener?.onConfigChanged(this, config)
+                        }
                     }
+                    longPressed = false
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    clearLongPress()
+                    longPressed = false
                     true
                 }
                 else -> false
             }
         }
+    }
+
+    /** While editing, a press held in place (without dragging) opens the key's action menu. */
+    private fun scheduleLongPress() {
+        clearLongPress()
+        val r = Runnable {
+            if (!moved && editMode) {
+                longPressed = true
+                vibrate()
+                listener?.onKeyLongPressed(this, config)
+            }
+        }
+        longPressRunnable = r
+        postDelayed(r, longPressTimeout)
+    }
+
+    private fun clearLongPress() {
+        longPressRunnable?.let { removeCallbacks(it) }
+        longPressRunnable = null
     }
 
     // --- Resizing via edge/corner handles ---
