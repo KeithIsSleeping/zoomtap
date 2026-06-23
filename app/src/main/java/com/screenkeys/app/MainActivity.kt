@@ -168,7 +168,7 @@ class MainActivity : AppCompatActivity() {
     private fun addKey() {
         val existing = KeyStore.load(this)
         val newKey = KeyConfig(
-            label = "Key ${existing.size + 1}",
+            label = KeyConfig.nextLabel(existing),
             backgroundColor = KeyConfig.nextColor(existing)
         )
         KeyEditorDialog.show(

@@ -84,5 +84,17 @@ data class KeyConfig(
             return DEFAULT_COLORS.minByOrNull { color -> existing.count { it.backgroundColor == color } }
                 ?: DEFAULT_COLORS.first()
         }
+
+        /**
+         * Returns the lowest positive integer (as a string) not already used as a label by
+         * [existing] keys, so new keys are named "1", "2", "3"… Renaming a numbered key to
+         * anything non-numeric frees its number for reuse by the next added key.
+         */
+        fun nextLabel(existing: List<KeyConfig>): String {
+            val used = existing.mapNotNull { it.label.trim().toIntOrNull() }.toSet()
+            var n = 1
+            while (n in used) n++
+            return n.toString()
+        }
     }
 }
