@@ -53,6 +53,10 @@ class OverlayKeyView(
             cornerHandle.visibility = v
             rightHandle.visibility = v
             bottomHandle.visibility = v
+            val pad = if (value) edgePadPx else 0
+            (body.layoutParams as LayoutParams).setMargins(pad, pad, pad, pad)
+            body.requestLayout()
+            applyWindowGeometry()
             applyConfig()
         }
 
@@ -63,10 +67,17 @@ class OverlayKeyView(
     private val density = resources.displayMetrics.density
     private val minSizePx = (64 * density).toInt()
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val cornerTouchPx = (38 * density).toInt()
-    private val edgeThickTouchPx = (34 * density).toInt()
-    private val edgeLongTouchPx = (46 * density).toInt()
 
+    // In edit mode the window is grown by [edgePadPx] on every side and the button body is inset by
+    // the same amount, so the resize arrows can straddle the body's border (half in, half out)
+    // instead of sitting inside it. Each edge handle is [handleCrossPx] (= 2*pad) across so its
+    // centre lands exactly on the body edge.
+    private val edgePadPx = (12 * density).toInt()
+    private val handleCrossPx = edgePadPx * 2
+    private val handleLenPx = (26 * density).toInt()
+    private val cornerBoxPx = edgePadPx * 2
+
+    private val body = FrameLayout(context)
     private val label = TextView(context)
     private val cornerHandle = View(context)
     private val rightHandle = View(context)
@@ -75,21 +86,31 @@ class OverlayKeyView(
     init {
         label.gravity = Gravity.CENTER
         label.includeFontPadding = false
-        addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        body.addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        addView(rightHandle, LayoutParams(edgeLongTouchPx, edgeThickTouchPx, Gravity.END or Gravity.CENTER_VERTICAL))
-        addView(bottomHandle, LayoutParams(edgeThickTouchPx, edgeLongTouchPx, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
-        addView(cornerHandle, LayoutParams(cornerTouchPx, cornerTouchPx, Gravity.BOTTOM or Gravity.END))
+        addView(rightHandle, LayoutParams(handleCrossPx, handleLenPx, Gravity.END or Gravity.CENTER_VERTICAL))
+        addView(bottomHandle, LayoutParams(handleLenPx, handleCrossPx, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        addView(cornerHandle, LayoutParams(cornerBoxPx, cornerBoxPx, Gravity.BOTTOM or Gravity.END))
 
         clipChildren = false
         clipToPadding = false
-        listOf(cornerHandle, rightHandle, bottomHandle).forEach {
-            it.visibility = GONE
-        }
+        listOf(cornerHandle, rightHandle, bottomHandle).forEach { it.visibility = GONE }
 
         applyConfig()
         setupBodyTouch()
         setupResizeHandles()
+    }
+
+    /** Sizes/positions the overlay window: grown by [edgePadPx] all round while editing. */
+    private fun applyWindowGeometry() {
+        val lp = params ?: return
+        val pad = if (editMode) edgePadPx else 0
+        lp.width = config.width + 2 * pad
+        lp.height = config.height + 2 * pad
+        lp.x = config.x - pad
+        lp.y = config.y - pad
+        if (isAttachedToWindow) runCatching { wm?.updateViewLayout(this, lp) }
     }
 
     fun attach(windowManager: WindowManager, lp: WindowManager.LayoutParams) {
@@ -98,12 +119,12 @@ class OverlayKeyView(
     }
 
     fun applyConfig() {
-        background = GradientDrawable().apply {
+        body.background = GradientDrawable().apply {
             setColor(config.backgroundColor)
             cornerRadius = config.cornerRadius * density
             if (editMode) setStroke((2 * density).toInt(), 0xFFFFFFFF.toInt())
         }
-        alpha = (config.opacity.coerceIn(15, 100)) / 100f
+        body.alpha = (config.opacity.coerceIn(15, 100)) / 100f
         label.text = config.label
         label.setTextColor(config.textColor)
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize.toFloat())
@@ -111,36 +132,50 @@ class OverlayKeyView(
     }
 
     // --- Resize handle styling ---
-    // Each handle is a clean double-headed arrow pointing along its resize axis: a left/right arrow
-    // on the right edge (width), an up/down arrow on the bottom edge (height) and a diagonal arrow
-    // in the corner (both). Drawn white with a soft dark outline so they read on any button colour.
+    // Compact double-headed arrows drawn centred in each handle. The handle is positioned so its
+    // centre sits on the body edge, so the arrow straddles the border to signal that the whole edge
+    // is draggable: left/right on the right edge (width), up/down on the bottom edge (height) and a
+    // diagonal in the corner (both). White stroke over a soft dark outline so it reads on any colour.
     private fun styleHandles() {
         rightHandle.background = DoubleArrowDrawable(DoubleArrowDrawable.Orientation.HORIZONTAL, density)
         bottomHandle.background = DoubleArrowDrawable(DoubleArrowDrawable.Orientation.VERTICAL, density)
         cornerHandle.background = DoubleArrowDrawable(DoubleArrowDrawable.Orientation.DIAGONAL, density)
+        positionCornerHandle()
     }
 
-    /** A crisp double-headed arrow (white stroke + soft dark outline) used for the resize handles. */
+    // The body has rounded corners, so its visible border at 45° is pulled inward from the square
+    // bounding corner by radius*(1 - 1/√2). Nudge the corner handle in by the same amount so the
+    // diagonal arrow straddles the rounded edge instead of floating outside it.
+    private fun positionCornerHandle() {
+        val radiusPx = config.cornerRadius * density
+        val inset = (radiusPx * (1f - 0.70710677f)).toInt().coerceIn(0, edgePadPx)
+        (cornerHandle.layoutParams as LayoutParams).apply {
+            setMargins(0, 0, inset, inset)
+            cornerHandle.layoutParams = this
+        }
+    }
+
+    /** A small double-headed arrow (white stroke + soft dark outline) centred in its bounds. */
     private class DoubleArrowDrawable(
         private val orientation: Orientation,
         density: Float
     ) : Drawable() {
         enum class Orientation { HORIZONTAL, VERTICAL, DIAGONAL }
 
-        private val head = 7f * density
-        private val inset = 6f * density
+        private val shaft = 20f * density
+        private val head = 5f * density
         private val path = Path()
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFFFFFFF.toInt()
             style = Paint.Style.STROKE
-            strokeWidth = 2.5f * density
+            strokeWidth = 2f * density
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
         private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x70000000
+            color = 0x80000000.toInt()
             style = Paint.Style.STROKE
-            strokeWidth = 5.5f * density
+            strokeWidth = 4.5f * density
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
@@ -149,27 +184,28 @@ class OverlayKeyView(
 
         private fun rebuild(b: Rect) {
             path.reset()
-            val l = b.left + inset
-            val t = b.top + inset
-            val r = b.right - inset
-            val btm = b.bottom - inset
             val cx = b.exactCenterX()
             val cy = b.exactCenterY()
+            val half = shaft / 2f
             when (orientation) {
                 Orientation.HORIZONTAL -> {
+                    val l = cx - half; val r = cx + half
                     path.moveTo(l, cy); path.lineTo(r, cy)
                     path.moveTo(l + head, cy - head); path.lineTo(l, cy); path.lineTo(l + head, cy + head)
                     path.moveTo(r - head, cy - head); path.lineTo(r, cy); path.lineTo(r - head, cy + head)
                 }
                 Orientation.VERTICAL -> {
+                    val t = cy - half; val btm = cy + half
                     path.moveTo(cx, t); path.lineTo(cx, btm)
                     path.moveTo(cx - head, t + head); path.lineTo(cx, t); path.lineTo(cx + head, t + head)
                     path.moveTo(cx - head, btm - head); path.lineTo(cx, btm); path.lineTo(cx + head, btm - head)
                 }
                 Orientation.DIAGONAL -> {
-                    path.moveTo(l, t); path.lineTo(r, btm)
-                    path.moveTo(l + head, t); path.lineTo(l, t); path.lineTo(l, t + head)
-                    path.moveTo(r - head, btm); path.lineTo(r, btm); path.lineTo(r, btm - head)
+                    val d = half * 0.7071f
+                    val x1 = cx - d; val y1 = cy - d; val x2 = cx + d; val y2 = cy + d
+                    path.moveTo(x1, y1); path.lineTo(x2, y2)
+                    path.moveTo(x2 - head, y2); path.lineTo(x2, y2); path.lineTo(x2, y2 - head)
+                    path.moveTo(x1 + head, y1); path.lineTo(x1, y1); path.lineTo(x1, y1 + head)
                 }
             }
         }
@@ -199,7 +235,7 @@ class OverlayKeyView(
     private var moved = false
 
     private fun setupBodyTouch() {
-        setOnTouchListener { _, event ->
+        body.setOnTouchListener { _, event ->
             val lp = params ?: return@setOnTouchListener false
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -228,8 +264,8 @@ class OverlayKeyView(
                             listener?.onKeyPressed(config)
                         }
                     } else if (editMode) {
-                        config.x = lp.x
-                        config.y = lp.y
+                        config.x = lp.x + edgePadPx
+                        config.y = lp.y + edgePadPx
                         listener?.onConfigChanged(this, config)
                     }
                     true
@@ -267,12 +303,12 @@ class OverlayKeyView(
                     if (changeW) {
                         val w = max(minSizePx, resizeStartW + (event.rawX - resizeDownX).toInt())
                         config.width = w
-                        lp.width = w
+                        lp.width = w + 2 * edgePadPx
                     }
                     if (changeH) {
                         val h = max(minSizePx, resizeStartH + (event.rawY - resizeDownY).toInt())
                         config.height = h
-                        lp.height = h
+                        lp.height = h + 2 * edgePadPx
                     }
                     wm?.updateViewLayout(this, lp)
                     true
