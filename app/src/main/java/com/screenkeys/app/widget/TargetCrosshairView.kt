@@ -21,7 +21,8 @@ import android.view.View
 class TargetCrosshairView(
     context: Context,
     private val label: String,
-    tint: Int
+    tint: Int,
+    private val mini: Boolean = false
 ) : View(context) {
 
     private val density = resources.displayMetrics.density
@@ -32,24 +33,24 @@ class TargetCrosshairView(
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = 0xFFFFFFFF.toInt()
-        strokeWidth = dp(6f)
+        strokeWidth = if (mini) dp(2.5f) else dp(6f)
         strokeCap = Paint.Cap.ROUND
     }
     private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = 0xAA000000.toInt()
-        strokeWidth = dp(7.5f)
+        strokeWidth = if (mini) dp(3.5f) else dp(7.5f)
         strokeCap = Paint.Cap.ROUND
     }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = this@TargetCrosshairView.color
-        strokeWidth = dp(4f)
+        strokeWidth = if (mini) dp(2f) else dp(4f)
     }
     private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = this@TargetCrosshairView.color
-        strokeWidth = dp(4f)
+        strokeWidth = if (mini) dp(2f) else dp(4f)
         strokeCap = Paint.Cap.ROUND
     }
     private val dotOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -74,8 +75,8 @@ class TargetCrosshairView(
     override fun onDraw(canvas: Canvas) {
         val cx = width / 2f
         val cy = height / 2f
-        val ring = dp(26f)
-        val tickOuter = dp(42f)
+        val ring = if (mini) dp(7f) else dp(26f)
+        val tickOuter = if (mini) dp(13f) else dp(42f)
 
         // Transparent ring around the target (outline only, so the spot stays visible)
         canvas.drawCircle(cx, cy, ring, haloPaint)
@@ -89,11 +90,13 @@ class TargetCrosshairView(
         drawTick(canvas, cx + ring, cy, cx + tickOuter, cy)
 
         // Centre dot marks the exact target pixel
-        canvas.drawCircle(cx, cy, dp(4.5f), dotOutlinePaint)
-        canvas.drawCircle(cx, cy, dp(3f), dotPaint)
+        val dotOuter = if (mini) dp(2.6f) else dp(4.5f)
+        val dotInner = if (mini) dp(1.6f) else dp(3f)
+        canvas.drawCircle(cx, cy, dotOuter, dotOutlinePaint)
+        canvas.drawCircle(cx, cy, dotInner, dotPaint)
 
         // Label pill, offset below the centre so it never obscures the point
-        if (label.isNotBlank()) {
+        if (!mini && label.isNotBlank()) {
             val tw = labelPaint.measureText(label)
             val padH = dp(8f)
             val padV = dp(4f)

@@ -60,6 +60,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var captureLayer: View? = null
 
     private val targetMarkers = mutableListOf<TargetMarker>()
+    private val viewMarkers = mutableListOf<View>()
     private var editToolbar: View? = null
 
     private class TargetMarker(
@@ -119,12 +120,14 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         controlHandle?.post {
             relayoutWithinBounds()
             refreshTargetMarkers()
+            refreshViewMarkers()
         }
     }
 
     override fun onDestroy() {
         cleanupRecordViews()
         removeTargetMarkers()
+        removeViewMarkers()
         editToolbar?.let { runCatching { wm.removeView(it) } }
         editToolbar = null
         removeAllKeyViews()
@@ -427,6 +430,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         controlHandle?.let { styleHandle(it) }
         updateDismissScrim()
         refreshTargetMarkers()
+        refreshViewMarkers()
         refreshEditToolbar()
         updateNotification()
     }
@@ -476,6 +480,45 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         removeTargetMarkers()
         if (!editMode) return
         keyViews.forEach { addTargetMarker(it) }
+    }
+
+    private fun removeViewMarkers() {
+        viewMarkers.forEach { runCatching { wm.removeView(it) } }
+        viewMarkers.clear()
+    }
+
+    /**
+     * Small, non-interactive crosshairs pinned over each key's recorded tap target while the edit
+     * overlay is hidden, so the user can always see where a button will tap. They are non-touchable
+     * (the synthetic tap and any real touch pass straight through) and only shown for keys that have
+     * a target set. Full, draggable crosshairs replace these in edit mode.
+     */
+    private fun refreshViewMarkers() {
+        removeViewMarkers()
+        if (editMode) return
+        val density = resources.displayMetrics.density
+        val size = (38 * density).toInt()
+        val (sw, sh) = screenSize()
+        keyViews.forEach { kv ->
+            val c = kv.config
+            if (c.targetX < 0 || c.targetY < 0) return@forEach
+            val marker = TargetCrosshairView(this, "", c.backgroundColor, mini = true)
+            val lp = WindowManager.LayoutParams(
+                size, size,
+                overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = (c.targetX - size / 2).coerceIn(0, max(0, sw - size))
+                y = (c.targetY - size / 2).coerceIn(0, max(0, sh - size))
+            }
+            viewMarkers.add(marker)
+            runCatching { wm.addView(marker, lp) }
+        }
     }
 
     private fun removeTargetMarkers() {
