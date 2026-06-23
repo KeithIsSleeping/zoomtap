@@ -1,6 +1,7 @@
 package com.screenkeys.app
 
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -96,28 +97,34 @@ class MainActivity : AppCompatActivity() {
             if (allReady) android.view.View.GONE else android.view.View.VISIBLE
 
         if (!allReady) {
-            fun mark(done: Boolean) = if (done) "\u2705" else "\u2B1C"
+            fun mark(done: Boolean) = if (done) "\u2713" else "\u2022"
             binding.setupStepsText.text = listOf(
-                "${mark(accEnabled)}  1. Enable the ScreenKeys accessibility service",
-                "${mark(canOverlay)}  2. Allow display over other apps"
+                "${mark(accEnabled)}  Accessibility service enabled",
+                "${mark(canOverlay)}  Display over other apps allowed"
             ).joinToString("\n")
 
             when {
-                !accEnabled -> setPrimary("Enable ScreenKeys access") { openAccessibilitySettings() }
+                !accEnabled -> setPrimary("Enable accessibility service") { openAccessibilitySettings() }
                 !canOverlay -> setPrimary("Allow display over other apps") { requestOverlayPermission() }
             }
 
             binding.hintText.visibility = android.view.View.VISIBLE
             binding.hintText.text =
-                "\u2139\uFE0F ScreenKeys uses the accessibility service to tap the screen for you " +
-                    "and type your saved text. No setup repeats after a restart \u2014 enable it once."
+                "You only need to do this once \u2014 it won't repeat after a restart."
         }
 
-        binding.statusText.text = when {
-            allReady && running -> "\u2705 Ready \u00B7 ${keys.count { it.enabled }} key(s) active"
-            allReady -> "\u2705 Ready \u00B7 tap Start overlay to show your keys"
-            else -> "\u26A0\uFE0F Setup needed \u2014 follow the steps below"
+        val activeCount = keys.count { it.enabled }
+        val (dotColor, status) = when {
+            allReady && running ->
+                0xFF4CAF50.toInt() to if (activeCount == 1) "1 key active" else "$activeCount keys active"
+            allReady -> 0xFF4CAF50.toInt() to "Ready \u2014 tap Start overlay"
+            else -> 0xFFFF9800.toInt() to "Setup required"
         }
+        binding.statusDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(dotColor)
+        }
+        binding.statusText.text = status
     }
 
     private fun setPrimary(label: String, enabled: Boolean = true, action: () -> Unit) {
