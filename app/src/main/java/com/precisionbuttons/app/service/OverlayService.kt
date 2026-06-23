@@ -159,7 +159,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     override fun onDestroy() {
-        tearingDown = true
         handler.removeCallbacksAndMessages(null)
         cleanupRecordViews()
         removeKeyMenu()
@@ -883,32 +882,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun removeKeyMenu() {
         keyMenu?.let { runCatching { wm.removeView(it) } }
         keyMenu = null
-        restoreChromeAfterPopup()
-    }
-
-    // While a long-press menu or customize panel is open, take the key + marker windows off the
-    // window stack so nothing can render above the popup. On some devices the popup is not reliably
-    // kept above its own anchor key by insertion order alone, so we remove the competing windows and
-    // rebuild them (from the store) once the popup closes. The customize panel keeps the key being
-    // edited so its live preview still updates.
-    private var chromeHidden = false
-    private var tearingDown = false
-
-    private fun hideChromeForPopup(keepKeyId: String?) {
-        val keep = keyViews.filter { it.config.id == keepKeyId }
-        keyViews.filter { it !in keep }.forEach { runCatching { wm.removeView(it) } }
-        keyViews.clear()
-        keyViews.addAll(keep)
-        removeTargetMarkers()
-        removeViewMarkers()
-        chromeHidden = true
-    }
-
-    private fun restoreChromeAfterPopup() {
-        if (!chromeHidden || tearingDown) return
-        if (keyMenu != null || customizePanel != null) return
-        chromeHidden = false
-        reloadKeys()
     }
 
     /** Translucent ripple for menu rows / panel taps, clipped to a rounded rect. */
@@ -1003,8 +976,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         keyMenu = card
+        // Add invisible, then position + reveal in the post pass. On this device a window is raised
+        // to the top of its layer when updateViewLayout is called on it, so the updateViewLayout
+        // below both repositions the card and lifts it above the keys; hiding it until then avoids a
+        // visible flash where it first appears beneath its anchor key.
+        card.alpha = 0f
         runCatching { wm.addView(card, lp) }
-        hideChromeForPopup(null)
 
         card.post {
             val (sw, sh) = screenSize()
@@ -1021,6 +998,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             lp.x = x
             lp.y = y
             runCatching { wm.updateViewLayout(card, lp) }
+            card.alpha = 1f
         }
     }
 
@@ -1067,7 +1045,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun removeCustomizePanel() {
         customizePanel?.let { runCatching { wm.removeView(it) } }
         customizePanel = null
-        restoreChromeAfterPopup()
     }
 
     /**
@@ -1227,10 +1204,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         customizePanel = container
+        // Hidden until the post pass raises it above the keys (see showKeyMenu for why this device
+        // needs an explicit updateViewLayout to lift a window), avoiding a flash beneath bottom keys.
+        container.alpha = 0f
         runCatching { wm.addView(container, lp) }
-        hideChromeForPopup(config.id)
 
-        // Cap the panel so tall content scrolls instead of covering the whole screen.
+        // Cap the panel so tall content scrolls instead of covering the whole screen, then raise +
+        // reveal it.
         container.post {
             val sh = screenSize().second
             val maxH = (sh * 0.72f).toInt()
@@ -1240,8 +1220,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 binding.root.layoutParams = svParams
                 lp.height = maxH
                 binding.root.requestLayout()
-                runCatching { wm.updateViewLayout(container, lp) }
             }
+            runCatching { wm.updateViewLayout(container, lp) }
+            container.alpha = 1f
         }
     }
 
