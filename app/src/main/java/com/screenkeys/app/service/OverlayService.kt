@@ -1,5 +1,6 @@
 package com.screenkeys.app.service
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -51,6 +52,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private val tempEditIds = mutableSetOf<String>()
     private var controlHandle: TextView? = null
     private var controlHandleParams: WindowManager.LayoutParams? = null
+    private var handleAnimator: ValueAnimator? = null
     private var handleOnRight = false
     private var handleY = 0
     private var dismissScrim: View? = null
@@ -65,6 +67,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private val targetMarkers = mutableListOf<TargetMarker>()
     private val viewMarkers = mutableListOf<View>()
     private var editToolbar: View? = null
+
+    // The edge control handle is a drawer: a thin tab flush to the screen edge that widens
+    // (anchored to that edge) into an expanded tab while editing, then collapses back into the side.
+    private val handleCollapsedW get() = (20 * resources.displayMetrics.density).toInt()
+    private val handleExpandedW get() = (52 * resources.displayMetrics.density).toInt()
+    private val handleH get() = (72 * resources.displayMetrics.density).toInt()
 
     private class TargetMarker(
         val view: TargetCrosshairView,
@@ -773,7 +781,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         val lp = WindowManager.LayoutParams(
-            (20 * density).toInt(), (72 * density).toInt(),
+            handleCollapsedW, handleH,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -803,51 +811,73 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             }
         })
 
+        // Two drag modes, chosen once the finger passes the slop:
+        //  - EXPAND: a mostly-horizontal pull away from the docked edge widens the tab in place
+        //    (like opening a drawer) and, if pulled far enough, drops into edit mode. Outside edit
+        //    mode only; in edit mode the same axis collapses it shut.
+        //  - MOVE: any other drag freely repositions the tab and re-docks it to the nearest edge,
+        //    so it can be moved up/down or carried to the other side.
+        val modeNone = 0; val modeExpand = 1; val modeMove = 2
         var downX = 0f
         var downY = 0f
         var startX = 0
         var startY = 0
-        var dragging = false
+        var mode = modeNone
         var dockedRightAtDown = false
         val slop = 8 * density
-        val openThreshold = 22 * density
+        val openThreshold = 24 * density
 
         handle.setOnTouchListener { _, event ->
+            val (sw, sh) = screenSize()
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
                     startX = lp.x
                     startY = lp.y
-                    dragging = false
+                    mode = modeNone
                     dockedRightAtDown = handleOnRight
+                    handleAnimator?.cancel()
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
-                    if (abs(dx) > slop || abs(dy) > slop) dragging = true
-                    if (dragging) {
-                        lp.x = startX + dx.toInt()
-                        lp.y = startY + dy.toInt()
-                        runCatching { wm.updateViewLayout(handle, lp) }
+                    if (mode == modeNone && (abs(dx) > slop || abs(dy) > slop)) {
+                        val inward = if (dockedRightAtDown) dx < 0 else dx > 0
+                        mode = if (abs(dx) > abs(dy) && inward) modeExpand else modeMove
+                    }
+                    when (mode) {
+                        modeExpand -> {
+                            // Grow the tab inward from the edge; width tracks the pull distance.
+                            val pull = if (dockedRightAtDown) -dx else dx
+                            val w = (handleCollapsedW + pull.toInt())
+                                .coerceIn(handleCollapsedW, handleExpandedW)
+                            lp.width = w
+                            lp.x = if (dockedRightAtDown) sw - w else 0
+                            lp.y = startY
+                            runCatching { wm.updateViewLayout(handle, lp) }
+                        }
+                        modeMove -> {
+                            lp.x = startX + dx.toInt()
+                            lp.y = startY + dy.toInt()
+                            runCatching { wm.updateViewLayout(handle, lp) }
+                        }
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (dragging) {
-                        val dx = event.rawX - downX
-                        val dy = event.rawY - downY
-                        // An inward swipe (away from the docked edge) pulls the tab out into edit
-                        // mode; the tab keeps its original side/height. Any other drag just re-docks
-                        // the tab to the nearest edge at the new height.
-                        val inward = if (dockedRightAtDown) dx < 0 else dx > 0
-                        val inwardOpen = !editMode && inward && abs(dx) > abs(dy) && abs(dx) > openThreshold
-                        if (inwardOpen) {
-                            applyHandleAppearance()
-                            setEditMode(true)
-                        } else {
-                            val (sw, _) = screenSize()
+                    when (mode) {
+                        modeExpand -> {
+                            val pull = if (dockedRightAtDown) -(event.rawX - downX) else (event.rawX - downX)
+                            if (!editMode && pull > openThreshold) {
+                                setEditMode(true)
+                            } else {
+                                // Snap back to the collapsed tab on the same edge.
+                                applyHandleAppearance()
+                            }
+                        }
+                        modeMove -> {
                             handleOnRight = (lp.x + lp.width / 2) >= sw / 2
-                            handleY = lp.y
+                            handleY = lp.y.coerceIn(0, max(0, sh - lp.height))
                             KeyStore.saveHandlePosition(this, if (handleOnRight) 1 else 0, handleY)
                             applyHandleAppearance()
                         }
@@ -863,59 +893,75 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     /**
-     * Renders the control handle. Outside edit mode it is a small translucent tab docked flush to
-     * the nearest screen edge (less obtrusive); a tap or an inward swipe opens edit mode. In edit
-     * mode it expands into an opaque round button so it's easy to tap to finish editing. The docked
-     * side and vertical position are remembered between sessions.
+     * Renders the control handle as an edge-docked drawer. Outside edit mode it is a thin
+     * translucent tab flush to the nearest screen edge (a tap or inward pull opens edit mode). In
+     * edit mode it widens in place into an opaque tab, still flush to the same edge, showing a check
+     * to finish editing. Only the width changes between states so it visually expands/collapses into
+     * the side. The docked side and vertical position are remembered between sessions.
      */
     private fun applyHandleAppearance() {
         val handle = controlHandle ?: return
         val lp = controlHandleParams ?: return
         val density = resources.displayMetrics.density
-        val (sw, sh) = screenSize()
+        val sh = screenSize().second
+        lp.height = handleH
+        val r = 12 * density
+        // Round only the inner side so the tab reads as attached to the edge it docks against.
+        val radii = if (handleOnRight)
+            floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
+        else
+            floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
+        val targetW: Int
         if (editMode) {
-            val sz = (56 * density).toInt()
-            lp.width = sz
-            lp.height = sz
+            targetW = handleExpandedW
             handle.alpha = 1f
             handle.text = "\u2713"
-            handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             handle.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
+                shape = GradientDrawable.RECTANGLE
                 setColor(0xFF4CAF50.toInt())
-                setStroke((2 * density).toInt(), 0xFFFFFFFF.toInt())
+                cornerRadii = radii
+                setStroke((1 * density).toInt(), 0x66FFFFFF)
             }
-            lp.x = if (handleOnRight) sw - sz else 0
-            lp.y = handleY.coerceIn(0, max(0, sh - sz))
         } else {
-            val w = (20 * density).toInt()
-            val h = (72 * density).toInt()
-            lp.width = w
-            lp.height = h
+            targetW = handleCollapsedW
             handle.alpha = 0.75f
             handle.text = if (handleOnRight) "\u2039" else "\u203A"
             handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            val r = 10 * density
-            val radii = if (handleOnRight)
-                floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
-            else
-                floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
             handle.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 setColor(0xCC3F51B5.toInt())
                 cornerRadii = radii
                 setStroke((1 * density).toInt(), 0x55FFFFFF)
             }
-            lp.x = if (handleOnRight) sw - w else 0
-            lp.y = handleY.coerceIn(0, max(0, sh - h))
         }
-        runCatching { wm.updateViewLayout(handle, lp) }
-        // Tell the system not to treat swipes starting on the docked tab as a back gesture, so an
-        // inward swipe reliably pulls it out instead of triggering navigation.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            handle.post {
-                handle.systemGestureExclusionRects = listOf(Rect(0, 0, handle.width, handle.height))
+        lp.y = handleY.coerceIn(0, max(0, sh - handleH))
+        animateHandleWidth(targetW)
+    }
+
+    /** Slides the handle open/closed by animating only its width, keeping it flush to its edge. */
+    private fun animateHandleWidth(targetW: Int) {
+        val handle = controlHandle ?: return
+        val lp = controlHandleParams ?: return
+        handleAnimator?.cancel()
+        val (sw, _) = screenSize()
+        fun place(w: Int) {
+            lp.width = w
+            lp.x = if (handleOnRight) sw - w else 0
+            runCatching { wm.updateViewLayout(handle, lp) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                handle.systemGestureExclusionRects = listOf(Rect(0, 0, w, handle.height))
             }
+        }
+        val startW = lp.width
+        if (startW == targetW || !handle.isAttachedToWindow) {
+            place(targetW)
+            return
+        }
+        handleAnimator = ValueAnimator.ofInt(startW, targetW).apply {
+            duration = 160
+            addUpdateListener { place(it.animatedValue as Int) }
+            start()
         }
     }
 
