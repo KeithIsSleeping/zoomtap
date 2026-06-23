@@ -315,7 +315,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun performTap(config: KeyConfig) {
         val service = KeyAccessibilityService.instance
         if (service == null) {
-            Toast.makeText(this, "Enable ScreenKeys accessibility in Settings", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Enable Precision Buttons accessibility in Settings", Toast.LENGTH_SHORT).show()
             return
         }
         if (injecting) return

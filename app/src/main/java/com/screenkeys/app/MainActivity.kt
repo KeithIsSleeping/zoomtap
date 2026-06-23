@@ -232,7 +232,7 @@ class MainActivity : AppCompatActivity() {
         runCatching {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }.onFailure {
-            Toast.makeText(this, "Open Settings > Accessibility > ScreenKeys", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Open Settings > Accessibility > Precision Buttons", Toast.LENGTH_LONG).show()
         }
     }
 
