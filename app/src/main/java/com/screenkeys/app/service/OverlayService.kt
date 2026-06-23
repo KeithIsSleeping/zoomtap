@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
@@ -230,8 +231,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
      */
     private fun applyPreview(config: KeyConfig) {
         val view = keyViews.firstOrNull { it.config.id == config.id } ?: return
-        val lp = view.params
-        val preserved = if (lp != null) config.copy(x = lp.x, y = lp.y, width = lp.width, height = lp.height) else config.copy()
+        val live = view.config
+        val preserved = config.copy(x = live.x, y = live.y, width = live.width, height = live.height)
         view.config = preserved
         view.applyConfig()
     }
@@ -807,8 +808,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         var startX = 0
         var startY = 0
         var dragging = false
+        var dockedRightAtDown = false
         val slop = 8 * density
-        val openThreshold = 28 * density
+        val openThreshold = 22 * density
 
         handle.setOnTouchListener { _, event ->
             when (event.action) {
@@ -818,6 +820,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                     startX = lp.x
                     startY = lp.y
                     dragging = false
+                    dockedRightAtDown = handleOnRight
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downX
@@ -833,14 +836,21 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                     if (dragging) {
                         val dx = event.rawX - downX
                         val dy = event.rawY - downY
-                        val (sw, _) = screenSize()
-                        // A mostly-horizontal swipe inward expands into edit mode; otherwise the drag
-                        // just re-docks the tab to the nearest edge at the new height.
-                        val inwardOpen = !editMode && abs(dx) > abs(dy) && abs(dx) > openThreshold
-                        handleOnRight = (lp.x + lp.width / 2) >= sw / 2
-                        handleY = lp.y
-                        KeyStore.saveHandlePosition(this, if (handleOnRight) 1 else 0, handleY)
-                        if (inwardOpen) setEditMode(true) else applyHandleAppearance()
+                        // An inward swipe (away from the docked edge) pulls the tab out into edit
+                        // mode; the tab keeps its original side/height. Any other drag just re-docks
+                        // the tab to the nearest edge at the new height.
+                        val inward = if (dockedRightAtDown) dx < 0 else dx > 0
+                        val inwardOpen = !editMode && inward && abs(dx) > abs(dy) && abs(dx) > openThreshold
+                        if (inwardOpen) {
+                            applyHandleAppearance()
+                            setEditMode(true)
+                        } else {
+                            val (sw, _) = screenSize()
+                            handleOnRight = (lp.x + lp.width / 2) >= sw / 2
+                            handleY = lp.y
+                            KeyStore.saveHandlePosition(this, if (handleOnRight) 1 else 0, handleY)
+                            applyHandleAppearance()
+                        }
                     }
                 }
             }
@@ -900,6 +910,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             lp.y = handleY.coerceIn(0, max(0, sh - h))
         }
         runCatching { wm.updateViewLayout(handle, lp) }
+        // Tell the system not to treat swipes starting on the docked tab as a back gesture, so an
+        // inward swipe reliably pulls it out instead of triggering navigation.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            handle.post {
+                handle.systemGestureExclusionRects = listOf(Rect(0, 0, handle.width, handle.height))
+            }
+        }
     }
 
     private fun openApp() {
