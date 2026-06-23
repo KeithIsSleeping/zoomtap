@@ -1,4 +1,4 @@
-package com.screenkeys.app.service
+package com.precisionbuttons.app.service
 
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -37,14 +37,14 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import com.screenkeys.app.MainActivity
-import com.screenkeys.app.R
-import com.screenkeys.app.data.KeyStore
-import com.screenkeys.app.databinding.DialogKeyEditorBinding
-import com.screenkeys.app.model.KeyConfig
-import com.screenkeys.app.widget.DragHandleView
-import com.screenkeys.app.widget.OverlayKeyView
-import com.screenkeys.app.widget.TargetCrosshairView
+import com.precisionbuttons.app.MainActivity
+import com.precisionbuttons.app.R
+import com.precisionbuttons.app.data.KeyStore
+import com.precisionbuttons.app.databinding.DialogKeyEditorBinding
+import com.precisionbuttons.app.model.KeyConfig
+import com.precisionbuttons.app.widget.DragHandleView
+import com.precisionbuttons.app.widget.OverlayKeyView
+import com.precisionbuttons.app.widget.TargetCrosshairView
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.max
@@ -1387,17 +1387,17 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             instance?.exitKeyEdit(config)
         }
 
-        const val CHANNEL_ID = "screenkeys_overlay"
+        const val CHANNEL_ID = "precisionbuttons_overlay"
         const val NOTIF_ID = 42
 
-        const val ACTION_REFRESH = "com.screenkeys.app.REFRESH"
-        const val ACTION_TOGGLE_EDIT = "com.screenkeys.app.TOGGLE_EDIT"
-        const val ACTION_ENTER_EDIT = "com.screenkeys.app.ENTER_EDIT"
-        const val ACTION_OPEN = "com.screenkeys.app.OPEN"
-        const val ACTION_ADD = "com.screenkeys.app.ADD"
-        const val ACTION_STOP = "com.screenkeys.app.STOP"
+        const val ACTION_REFRESH = "com.precisionbuttons.app.REFRESH"
+        const val ACTION_TOGGLE_EDIT = "com.precisionbuttons.app.TOGGLE_EDIT"
+        const val ACTION_ENTER_EDIT = "com.precisionbuttons.app.ENTER_EDIT"
+        const val ACTION_OPEN = "com.precisionbuttons.app.OPEN"
+        const val ACTION_ADD = "com.precisionbuttons.app.ADD"
+        const val ACTION_STOP = "com.precisionbuttons.app.STOP"
 
-        const val ACTION_KEY_PRESSED = "com.screenkeys.app.KEY_PRESSED"
+        const val ACTION_KEY_PRESSED = "com.precisionbuttons.app.KEY_PRESSED"
         const val EXTRA_KEY_ID = "key_id"
         const val EXTRA_KEY_LABEL = "key_label"
 

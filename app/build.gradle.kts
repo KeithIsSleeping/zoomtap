@@ -16,11 +16,11 @@ val keystoreProperties = Properties().apply {
 }
 
 android {
-    namespace = "com.screenkeys.app"
+    namespace = "com.precisionbuttons.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.screenkeys.app"
+        applicationId = "com.precisionbuttons.app"
         minSdk = 26
         targetSdk = 35
         versionCode = 3

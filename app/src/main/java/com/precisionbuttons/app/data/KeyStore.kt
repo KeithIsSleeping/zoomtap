@@ -1,8 +1,8 @@
-package com.screenkeys.app.data
+package com.precisionbuttons.app.data
 
 import android.content.Context
-import com.screenkeys.app.model.KeyConfig
-import com.screenkeys.app.model.Profile
+import com.precisionbuttons.app.model.KeyConfig
+import com.precisionbuttons.app.model.Profile
 import org.json.JSONArray
 
 /**
@@ -13,7 +13,7 @@ import org.json.JSONArray
  * overlay service can stay profile-agnostic. Profile-level helpers manage the presets themselves.
  */
 object KeyStore {
-    private const val PREFS = "screenkeys_prefs"
+    private const val PREFS = "precisionbuttons_prefs"
     private const val KEY_LEGACY_LIST = "keys"
     private const val KEY_PROFILES = "profiles"
     private const val KEY_ACTIVE = "active_profile"

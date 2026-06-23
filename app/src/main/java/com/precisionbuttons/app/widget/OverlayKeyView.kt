@@ -1,4 +1,4 @@
-package com.screenkeys.app.widget
+package com.precisionbuttons.app.widget
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -22,7 +22,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
-import com.screenkeys.app.model.KeyConfig
+import com.precisionbuttons.app.model.KeyConfig
 import kotlin.math.abs
 import kotlin.math.max
 

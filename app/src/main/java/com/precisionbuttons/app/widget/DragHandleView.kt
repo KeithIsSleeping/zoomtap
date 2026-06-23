@@ -1,4 +1,4 @@
-package com.screenkeys.app.widget
+package com.precisionbuttons.app.widget
 
 import android.content.Context
 import android.graphics.Canvas

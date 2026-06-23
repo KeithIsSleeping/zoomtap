@@ -1,4 +1,4 @@
-package com.screenkeys.app.model
+package com.precisionbuttons.app.model
 
 import org.json.JSONArray
 import org.json.JSONObject

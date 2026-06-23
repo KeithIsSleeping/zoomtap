@@ -1,4 +1,4 @@
-package com.screenkeys.app
+package com.precisionbuttons.app
 
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
@@ -14,12 +14,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
-import com.screenkeys.app.data.KeyStore
-import com.screenkeys.app.databinding.ActivityMainBinding
-import com.screenkeys.app.model.Profile
-import com.screenkeys.app.service.KeyAccessibilityService
-import com.screenkeys.app.service.OverlayService
-import com.screenkeys.app.ui.ProfileAdapter
+import com.precisionbuttons.app.data.KeyStore
+import com.precisionbuttons.app.databinding.ActivityMainBinding
+import com.precisionbuttons.app.model.Profile
+import com.precisionbuttons.app.service.KeyAccessibilityService
+import com.precisionbuttons.app.service.OverlayService
+import com.precisionbuttons.app.ui.ProfileAdapter
 
 /**
  * Profile manager: the app's home is a list of saved key presets ("profiles"). Tap one to make it

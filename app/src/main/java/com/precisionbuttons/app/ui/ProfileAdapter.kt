@@ -1,12 +1,12 @@
-package com.screenkeys.app.ui
+package com.precisionbuttons.app.ui
 
 import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
-import com.screenkeys.app.databinding.ItemProfileBinding
-import com.screenkeys.app.model.Profile
+import com.precisionbuttons.app.databinding.ItemProfileBinding
+import com.precisionbuttons.app.model.Profile
 
 class ProfileAdapter(
     private val activeIdProvider: () -> String,

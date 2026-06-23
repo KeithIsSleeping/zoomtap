@@ -1,4 +1,4 @@
-package com.screenkeys.app.service
+package com.precisionbuttons.app.service
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription

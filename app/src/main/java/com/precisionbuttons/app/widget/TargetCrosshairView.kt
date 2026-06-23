@@ -1,4 +1,4 @@
-package com.screenkeys.app.widget
+package com.precisionbuttons.app.widget
 
 import android.annotation.SuppressLint
 import android.content.Context

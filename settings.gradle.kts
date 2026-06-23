@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "ScreenKeys"
+rootProject.name = "PrecisionButtons"
 include(":app")
