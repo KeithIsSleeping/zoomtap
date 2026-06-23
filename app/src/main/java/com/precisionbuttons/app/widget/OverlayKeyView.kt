@@ -121,7 +121,11 @@ class OverlayKeyView(
 
     fun applyConfig() {
         body.background = GradientDrawable().apply {
-            setColor(config.backgroundColor)
+            // Opacity is owned solely by [config.opacity] (applied as body.alpha below), so render
+            // the fill fully opaque regardless of any alpha stored in the colour. This keeps a key's
+            // look in sync with the customize panel's opacity slider, including older saved keys whose
+            // colour carried a translucent alpha.
+            setColor(config.backgroundColor or 0xFF000000.toInt())
             cornerRadius = config.cornerRadius * density
             if (editMode) setStroke((2 * density).toInt(), 0xFFFFFFFF.toInt())
         }

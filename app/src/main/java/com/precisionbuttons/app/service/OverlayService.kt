@@ -1267,7 +1267,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 v.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(swatchPalette[i])
-                    val isPicked = swatchPalette[i] == picked
+                    val isPicked = (swatchPalette[i] and 0xFFFFFF) == (picked and 0xFFFFFF)
                     val strokeColor = if (isPicked) 0xFFFFFFFF.toInt() else 0x33FFFFFF
                     setStroke((if (isPicked) 3 else 1).times(density).toInt(), strokeColor)
                 }
