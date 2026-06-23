@@ -2,9 +2,14 @@ package com.screenkeys.app.widget
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -58,9 +63,9 @@ class OverlayKeyView(
     private val density = resources.displayMetrics.density
     private val minSizePx = (64 * density).toInt()
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val cornerTouchPx = (32 * density).toInt()
-    private val edgeThickTouchPx = (30 * density).toInt()
-    private val edgeLongTouchPx = (56 * density).toInt()
+    private val cornerTouchPx = (38 * density).toInt()
+    private val edgeThickTouchPx = (34 * density).toInt()
+    private val edgeLongTouchPx = (46 * density).toInt()
 
     private val label = TextView(context)
     private val cornerHandle = View(context)
@@ -72,14 +77,13 @@ class OverlayKeyView(
         label.includeFontPadding = false
         addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        addView(rightHandle, LayoutParams(edgeThickTouchPx, edgeLongTouchPx, Gravity.END or Gravity.CENTER_VERTICAL))
-        addView(bottomHandle, LayoutParams(edgeLongTouchPx, edgeThickTouchPx, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        addView(rightHandle, LayoutParams(edgeLongTouchPx, edgeThickTouchPx, Gravity.END or Gravity.CENTER_VERTICAL))
+        addView(bottomHandle, LayoutParams(edgeThickTouchPx, edgeLongTouchPx, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         addView(cornerHandle, LayoutParams(cornerTouchPx, cornerTouchPx, Gravity.BOTTOM or Gravity.END))
 
         clipChildren = false
         clipToPadding = false
         listOf(cornerHandle, rightHandle, bottomHandle).forEach {
-            it.elevation = 3 * density
             it.visibility = GONE
         }
 
@@ -107,37 +111,84 @@ class OverlayKeyView(
     }
 
     // --- Resize handle styling ---
-    // White grab handles with a solid ring in the key's own colour, so it's obvious they
-    // belong to this button: slim capsule pills on the right/bottom edges (single-axis resize)
-    // and a round dot in the corner (free resize). Each sits inside a larger invisible touch area.
-    private fun handleAccent(): Int = config.backgroundColor or 0xFF000000.toInt()
-
-    private fun pillHandle(vertical: Boolean): Drawable {
-        val pill = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(0xFFFFFFFF.toInt())
-            cornerRadius = 100 * density
-            setStroke((2 * density).toInt(), handleAccent())
-        }
-        val along = (9 * density).toInt()
-        val across = (10 * density).toInt()
-        return if (vertical) InsetDrawable(pill, across, along, across, along)
-        else InsetDrawable(pill, along, across, along, across)
-    }
-
-    private fun circleHandle(): Drawable {
-        val circle = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(0xFFFFFFFF.toInt())
-            setStroke((2 * density).toInt(), handleAccent())
-        }
-        return InsetDrawable(circle, (7 * density).toInt())
-    }
-
+    // Each handle is a clean double-headed arrow pointing along its resize axis: a left/right arrow
+    // on the right edge (width), an up/down arrow on the bottom edge (height) and a diagonal arrow
+    // in the corner (both). Drawn white with a soft dark outline so they read on any button colour.
     private fun styleHandles() {
-        rightHandle.background = pillHandle(vertical = true)
-        bottomHandle.background = pillHandle(vertical = false)
-        cornerHandle.background = circleHandle()
+        rightHandle.background = DoubleArrowDrawable(DoubleArrowDrawable.Orientation.HORIZONTAL, density)
+        bottomHandle.background = DoubleArrowDrawable(DoubleArrowDrawable.Orientation.VERTICAL, density)
+        cornerHandle.background = DoubleArrowDrawable(DoubleArrowDrawable.Orientation.DIAGONAL, density)
+    }
+
+    /** A crisp double-headed arrow (white stroke + soft dark outline) used for the resize handles. */
+    private class DoubleArrowDrawable(
+        private val orientation: Orientation,
+        density: Float
+    ) : Drawable() {
+        enum class Orientation { HORIZONTAL, VERTICAL, DIAGONAL }
+
+        private val head = 7f * density
+        private val inset = 6f * density
+        private val path = Path()
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x70000000
+            style = Paint.Style.STROKE
+            strokeWidth = 5.5f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        override fun onBoundsChange(bounds: Rect) = rebuild(bounds)
+
+        private fun rebuild(b: Rect) {
+            path.reset()
+            val l = b.left + inset
+            val t = b.top + inset
+            val r = b.right - inset
+            val btm = b.bottom - inset
+            val cx = b.exactCenterX()
+            val cy = b.exactCenterY()
+            when (orientation) {
+                Orientation.HORIZONTAL -> {
+                    path.moveTo(l, cy); path.lineTo(r, cy)
+                    path.moveTo(l + head, cy - head); path.lineTo(l, cy); path.lineTo(l + head, cy + head)
+                    path.moveTo(r - head, cy - head); path.lineTo(r, cy); path.lineTo(r - head, cy + head)
+                }
+                Orientation.VERTICAL -> {
+                    path.moveTo(cx, t); path.lineTo(cx, btm)
+                    path.moveTo(cx - head, t + head); path.lineTo(cx, t); path.lineTo(cx + head, t + head)
+                    path.moveTo(cx - head, btm - head); path.lineTo(cx, btm); path.lineTo(cx + head, btm - head)
+                }
+                Orientation.DIAGONAL -> {
+                    path.moveTo(l, t); path.lineTo(r, btm)
+                    path.moveTo(l + head, t); path.lineTo(l, t); path.lineTo(l, t + head)
+                    path.moveTo(r - head, btm); path.lineTo(r, btm); path.lineTo(r, btm - head)
+                }
+            }
+        }
+
+        override fun draw(canvas: Canvas) {
+            if (path.isEmpty) rebuild(bounds)
+            canvas.drawPath(path, outline)
+            canvas.drawPath(path, fill)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            fill.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            fill.colorFilter = colorFilter
+        }
+
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     // --- Dragging the key body ---
