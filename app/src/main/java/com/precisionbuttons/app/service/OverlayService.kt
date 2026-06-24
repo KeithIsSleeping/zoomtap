@@ -26,6 +26,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -203,24 +204,58 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
     }
 
+    // --- Rotation-independent coordinates -------------------------------------
+    // Key/target positions are stored in the device's natural (rotation-0) frame so a button maps to
+    // the same physical spot in any orientation. These translate a point between that natural frame
+    // and the current display's screen coordinates. Window sizes are not rotated.
+
+    private fun displayRotation(): Int {
+        @Suppress("DEPRECATION")
+        return wm.defaultDisplay.rotation
+    }
+
+    /** The display size in its natural (rotation-0) orientation. */
+    private fun naturalDims(): Pair<Int, Int> {
+        val (cw, ch) = screenSize()
+        return when (displayRotation()) {
+            Surface.ROTATION_90, Surface.ROTATION_270 -> ch to cw
+            else -> cw to ch
+        }
+    }
+
+    private fun naturalToScreen(xn: Int, yn: Int): Pair<Int, Int> {
+        val (wn, hn) = naturalDims()
+        return when (displayRotation()) {
+            Surface.ROTATION_90 -> yn to (wn - xn)
+            Surface.ROTATION_180 -> (wn - xn) to (hn - yn)
+            Surface.ROTATION_270 -> (hn - yn) to xn
+            else -> xn to yn
+        }
+    }
+
+    private fun screenToNatural(xs: Int, ys: Int): Pair<Int, Int> {
+        val (wn, hn) = naturalDims()
+        return when (displayRotation()) {
+            Surface.ROTATION_90 -> (wn - ys) to xs
+            Surface.ROTATION_180 -> (wn - xs) to (hn - ys)
+            Surface.ROTATION_270 -> ys to (hn - xs)
+            else -> xs to ys
+        }
+    }
+
     /**
      * Clamps every overlay so it stays fully on screen in the current orientation. Key views are
      * positioned from their saved config (the stored position is never mutated, so rotating back
      * restores the original layout).
      */
     private fun relayoutWithinBounds() {
-        val (sw, sh) = screenSize()
-        keyViews.forEach { v ->
-            val lp = v.params ?: return@forEach
-            lp.x = v.config.x.coerceIn(0, max(0, sw - lp.width))
-            lp.y = v.config.y.coerceIn(0, max(0, sh - lp.height))
-            runCatching { wm.updateViewLayout(v, lp) }
-        }
+        // Positions are stored in the natural frame; re-applying geometry translates them into the
+        // current rotation so each key stays on the same physical spot (no orientation-specific shift).
+        keyViews.forEach { it.reapplyGeometry() }
     }
 
     private fun addKeyView(config: KeyConfig) {
         val view = OverlayKeyView(this, config)
-        val (sw, sh) = screenSize()
         val lp = WindowManager.LayoutParams(
             config.width,
             config.height,
@@ -231,10 +266,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = config.x.coerceIn(0, max(0, sw - config.width))
-            y = config.y.coerceIn(0, max(0, sh - config.height))
+            val (scx, scy) = naturalToScreen(config.x + config.width / 2, config.y + config.height / 2)
+            x = scx - config.width / 2
+            y = scy - config.height / 2
         }
         view.attach(wm, lp)
+        view.pointNaturalToScreen = { xn, yn -> naturalToScreen(xn, yn) }
+        view.pointScreenToNatural = { xs, ys -> screenToNatural(xs, ys) }
         view.listener = this
         view.editMode = editMode
         runCatching { wm.addView(view, lp) }
@@ -327,8 +365,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val cx: Float
         val cy: Float
         if (config.targetX >= 0 && config.targetY >= 0) {
-            cx = config.targetX.toFloat()
-            cy = config.targetY.toFloat()
+            // Targets are stored in the natural frame; translate to current screen coords for the tap.
+            val (sx, sy) = naturalToScreen(config.targetX, config.targetY)
+            cx = sx.toFloat()
+            cy = sy.toFloat()
         } else {
             val view = keyViews.firstOrNull { it.config.id == config.id } ?: return
             val lp = view.params ?: return
@@ -477,8 +517,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         if (keyId == null) return
         val list = KeyStore.load(this)
         val key = list.firstOrNull { it.id == keyId } ?: return
-        key.targetX = x.toInt()
-        key.targetY = y.toInt()
+        // The capture point is in current screen coords; store it in the natural frame.
+        val (nx, ny) = screenToNatural(x.toInt(), y.toInt())
+        key.targetX = nx
+        key.targetY = ny
         KeyStore.save(this, list)
         reloadKeys()
         Toast.makeText(this, "Target set \u2713", Toast.LENGTH_SHORT).show()
@@ -615,8 +657,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = (c.targetX - size / 2).coerceIn(0, max(0, sw - size))
-                y = (c.targetY - size / 2).coerceIn(0, max(0, sh - size))
+                val (scx, scy) = naturalToScreen(c.targetX, c.targetY)
+                x = (scx - size / 2).coerceIn(0, max(0, sw - size))
+                y = (scy - size / 2).coerceIn(0, max(0, sh - size))
             }
 
             // The crosshair is touchable so it can be long-pressed to customise the target even
@@ -709,10 +752,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         )
 
         val (sw, sh) = screenSize()
-        val centerX = if (config.targetX >= 0) config.targetX
-            else (keyLp?.let { it.x + it.width / 2 } ?: config.x)
-        val centerY = if (config.targetY >= 0) config.targetY
-            else (keyLp?.let { it.y + it.height + size / 2 } ?: (config.y + config.height + size / 2))
+        // Targets are stored in the natural frame; translate to current screen coords for placement.
+        // For an unset target, fall back to just below the (screen-space) key.
+        val (centerX, centerY) = if (config.targetX >= 0 && config.targetY >= 0) {
+            naturalToScreen(config.targetX, config.targetY)
+        } else {
+            val fx = keyLp?.let { it.x + it.width / 2 } ?: config.x
+            val fy = keyLp?.let { it.y + it.height + size / 2 } ?: (config.y + config.height + size / 2)
+            fx to fy
+        }
 
         val lp = WindowManager.LayoutParams(
             size, size,
@@ -761,8 +809,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                     clearMarkerLongPress()
                     val chosen = activeMarker
                     if (chosen != null && markerMoved && !markerLongPressed) {
-                        chosen.config.targetX = chosen.lp.x + chosen.size / 2
-                        chosen.config.targetY = chosen.lp.y + chosen.size / 2
+                        // Convert the dragged screen centre back into the natural frame for storage.
+                        val (nx, ny) = screenToNatural(chosen.lp.x + chosen.size / 2, chosen.lp.y + chosen.size / 2)
+                        chosen.config.targetX = nx
+                        chosen.config.targetY = ny
                         KeyStore.upsert(this, chosen.config)
                     }
                     activeMarker = null
@@ -999,10 +1049,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val (sw, sh) = screenSize()
         val size = 160
         val existing = KeyStore.load(this)
+        // Place the new key at the centre of the screen, stored in natural-frame coords.
+        val (ncx, ncy) = screenToNatural(sw / 2, sh / 2)
         val key = KeyConfig(
             label = KeyConfig.nextLabel(existing),
-            x = sw / 2 - size / 2,
-            y = sh / 2 - size / 2,
+            x = ncx - size / 2,
+            y = ncy - size / 2,
             width = size,
             height = size,
             enabled = true,
@@ -1226,8 +1278,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         card.post {
             val (sw, sh) = screenSize()
             val live = keyViews.firstOrNull { it.config.id == config.id }?.config ?: config
-            val anchorX = if (live.targetX >= 0) live.targetX else sw / 2
-            val anchorY = if (live.targetY >= 0) live.targetY else sh / 2
+            val (anchorX, anchorY) = if (live.targetX >= 0 && live.targetY >= 0)
+                naturalToScreen(live.targetX, live.targetY) else (sw / 2 to sh / 2)
             var x = anchorX - card.width / 2
             var y = anchorY + dp(28)
             if (y + card.height > sh - dp(8)) y = anchorY - card.height - dp(28)

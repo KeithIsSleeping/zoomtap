@@ -109,15 +109,28 @@ class OverlayKeyView(
         val pad = if (editMode) edgePadPx else 0
         lp.width = config.width + 2 * pad
         lp.height = config.height + 2 * pad
-        lp.x = config.x - pad
-        lp.y = config.y - pad
+        // Translate the key's natural-frame centre into screen space, then place the window so the
+        // body centre lands there (size is the same in either orientation).
+        val (scx, scy) = pointNaturalToScreen(config.x + config.width / 2, config.y + config.height / 2)
+        lp.x = scx - config.width / 2 - pad
+        lp.y = scy - config.height / 2 - pad
         if (isAttachedToWindow) runCatching { wm?.updateViewLayout(this, lp) }
     }
+
+    /** Re-applies the window geometry from [config]; used after a display rotation. */
+    fun reapplyGeometry() = applyWindowGeometry()
 
     fun attach(windowManager: WindowManager, lp: WindowManager.LayoutParams) {
         wm = windowManager
         params = lp
     }
+
+    // Positions in [config] (x/y) are stored in the device's natural (rotation-independent) frame.
+    // These convert a point between that natural frame and the current display's screen coordinates,
+    // so a key maps to the same physical spot in any orientation. Injected by the service (identity
+    // until set). Sizes (width/height) are not rotated, so they are used in screen space directly.
+    var pointNaturalToScreen: (Int, Int) -> Pair<Int, Int> = { x, y -> x to y }
+    var pointScreenToNatural: (Int, Int) -> Pair<Int, Int> = { x, y -> x to y }
 
     fun applyConfig() {
         body.background = GradientDrawable().apply {
@@ -292,8 +305,13 @@ class OverlayKeyView(
                             }
                         }
                         editMode -> {
-                            config.x = lp.x + edgePadPx
-                            config.y = lp.y + edgePadPx
+                            // Convert the dragged window position (screen space) back into the
+                            // natural-frame top-left we persist.
+                            val cxs = lp.x + edgePadPx + config.width / 2
+                            val cys = lp.y + edgePadPx + config.height / 2
+                            val (ncx, ncy) = pointScreenToNatural(cxs, cys)
+                            config.x = ncx - config.width / 2
+                            config.y = ncy - config.height / 2
                             listener?.onConfigChanged(this, config)
                         }
                     }
