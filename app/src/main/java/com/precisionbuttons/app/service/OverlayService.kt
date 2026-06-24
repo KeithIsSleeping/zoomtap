@@ -806,10 +806,52 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val density = resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
 
+        // The whole toolbar lives in a vertical container: an "EDITING" status badge on top, with
+        // the controls row beneath it, so it's always obvious the overlay is in edit mode.
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+
+        val accent = 0xFFFFB300.toInt() // amber — signals "edit mode", distinct from the green Done
+        val badge = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(14).toFloat()
+                setColor(0xF21A1A1A.toInt())
+                setStroke(dp(1), (accent and 0xFFFFFF) or 0x66000000)
+            }
+            setPadding(dp(11), dp(5), dp(12), dp(5))
+        }
+        val dot = View(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent) }
+            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(7) }
+        }
+        val badgeText = TextView(this).apply {
+            text = "EDITING"
+            setTextColor(accent)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTypeface(typeface, Typeface.BOLD)
+            isAllCaps = true
+            letterSpacing = 0.14f
+            includeFontPadding = false
+        }
+        badge.addView(dot)
+        badge.addView(badgeText)
+        root.addView(badge, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(6) })
+
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xEE1A1A1A.toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(14).toFloat()
+                setColor(0xEE1A1A1A.toInt())
+            }
             setPadding(0, dp(6), dp(8), dp(6))
         }
 
@@ -856,15 +898,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                     if (dragging) {
                         lp.x = startX + dx.toInt()
                         lp.y = startY + dy.toInt()
-                        runCatching { wm.updateViewLayout(bar, lp) }
+                        runCatching { wm.updateViewLayout(root, lp) }
                     }
                 }
                 MotionEvent.ACTION_UP -> {
                     if (dragging) {
                         val (sw, sh) = screenSize()
-                        lp.x = lp.x.coerceIn(0, max(0, sw - bar.width))
-                        lp.y = lp.y.coerceIn(0, max(0, sh - bar.height))
-                        runCatching { wm.updateViewLayout(bar, lp) }
+                        lp.x = lp.x.coerceIn(0, max(0, sw - root.width))
+                        lp.y = lp.y.coerceIn(0, max(0, sh - root.height))
+                        runCatching { wm.updateViewLayout(root, lp) }
                         KeyStore.saveToolbarPosition(this, lp.x, lp.y)
                     }
                 }
@@ -915,14 +957,22 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 setColor(0xFF4CAF50.toInt())
                 cornerRadius = dp(8).toFloat()
             }
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
             isClickable = true
             contentDescription = "Done editing"
             setOnClickListener { setEditMode(false) }
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(34))
+            // MATCH_PARENT height, inset by the same ~6dp the Material buttons reserve top/bottom, so
+            // the green fill lines up with the buttons' visible (inset) fill rather than towering over it.
+            layoutParams = LinearLayout.LayoutParams(dp(44), LinearLayout.LayoutParams.MATCH_PARENT).apply {
+                topMargin = dp(6)
+                bottomMargin = dp(6)
+            }
         }
         bar.addView(rightDivider)
         bar.addView(doneCheck)
+        root.addView(bar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
 
         val saved = KeyStore.loadToolbarPosition(this)
         if (saved != null) {
@@ -932,16 +982,16 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             lp.y = dp(40)
         }
 
-        editToolbar = bar
-        runCatching { wm.addView(bar, lp) }
+        editToolbar = root
+        runCatching { wm.addView(root, lp) }
 
         // The bar's width is only known after layout; center it (first run) and clamp into bounds.
-        bar.post {
+        root.post {
             val (sw, sh) = screenSize()
-            if (saved == null) lp.x = max(0, (sw - bar.width) / 2)
-            lp.x = lp.x.coerceIn(0, max(0, sw - bar.width))
-            lp.y = lp.y.coerceIn(0, max(0, sh - bar.height))
-            runCatching { wm.updateViewLayout(bar, lp) }
+            if (saved == null) lp.x = max(0, (sw - root.width) / 2)
+            lp.x = lp.x.coerceIn(0, max(0, sw - root.width))
+            lp.y = lp.y.coerceIn(0, max(0, sh - root.height))
+            runCatching { wm.updateViewLayout(root, lp) }
         }
     }
 
