@@ -85,13 +85,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     private class ViewMarker(
         val view: TargetCrosshairView,
-        val lp: WindowManager.LayoutParams
+        val lp: WindowManager.LayoutParams,
+        val config: KeyConfig
     )
 
     private class DimmedWindow(
         val view: View,
         val lp: WindowManager.LayoutParams,
-        val alpha: Float
+        val alpha: Float,
+        val flags: Int
     )
 
     private var activeMarker: TargetMarker? = null
@@ -346,18 +348,20 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     /**
      * Android drops an injected tap when the overlay windows it passes under add up to more
-     * occlusion opacity than the system allows (0.8) — a tapjacking guard. Our own crosshair marks
-     * the exact pixel we tap and any key may sit over it, so together they trip the limit. Briefly
-     * drop to alpha 0 (zero occlusion) every one of our windows covering the tap point, returning
-     * them so [restoreOcclusion] can put them back. The dismiss scrim is kept at alpha 0 already, so
-     * it never contributes.
+     * occlusion opacity than the system allows (0.8) — a tapjacking guard — and a touchable overlay
+     * window would also swallow the injected tap before it reached the app. For every one of our
+     * windows covering the tap point, briefly drop to alpha 0 (zero occlusion) and make it
+     * non-touchable, returning them so [restoreOcclusion] can put them back. The dismiss scrim is
+     * kept at alpha 0 already, so it never contributes.
      */
     private fun suppressOcclusion(x: Float, y: Float): List<DimmedWindow> {
         val dimmed = mutableListOf<DimmedWindow>()
         fun dim(view: View?, lp: WindowManager.LayoutParams?) {
-            if (view == null || lp == null || !view.isAttachedToWindow || lp.alpha == 0f) return
-            dimmed += DimmedWindow(view, lp, lp.alpha)
+            if (view == null || lp == null || !view.isAttachedToWindow) return
+            if (lp.alpha == 0f && lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0) return
+            dimmed += DimmedWindow(view, lp, lp.alpha, lp.flags)
             lp.alpha = 0f
+            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             runCatching { wm.updateViewLayout(view, lp) }
         }
         keyViews.forEach { kv -> kv.params?.let { if (windowContains(it, x, y)) dim(kv, it) } }
@@ -368,6 +372,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun restoreOcclusion(dimmed: List<DimmedWindow>) {
         dimmed.forEach { d ->
             d.lp.alpha = d.alpha
+            d.lp.flags = d.flags
             if (d.view.isAttachedToWindow) runCatching { wm.updateViewLayout(d.view, d.lp) }
         }
     }
@@ -587,13 +592,16 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         removeViewMarkers()
         if (editMode) return
         val density = resources.displayMetrics.density
+        val touchSlop = android.view.ViewConfiguration.get(this).scaledTouchSlop
         val (sw, sh) = screenSize()
         keyViews.forEach { kv ->
             val c = kv.config
             if (c.targetX < 0 || c.targetY < 0) return@forEach
             // A Hidden target shows nothing over the live screen (the tap still happens).
             if (c.targetStyle == KeyConfig.Companion.TargetStyle.HIDDEN) return@forEach
-            val size = (38 * density * targetScale(c)).toInt()
+            val visualSize = (38 * density * targetScale(c)).toInt()
+            // Give the window a comfortable minimum touch target so the crosshair can be long-pressed.
+            val size = max(visualSize, (44 * density).toInt())
             val marker = TargetCrosshairView(
                 this, "", targetTint(c),
                 mini = true, style = c.targetStyle, scale = targetScale(c), opacityPct = c.targetOpacity
@@ -603,15 +611,44 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 x = (c.targetX - size / 2).coerceIn(0, max(0, sw - size))
                 y = (c.targetY - size / 2).coerceIn(0, max(0, sh - size))
             }
-            viewMarkers.add(ViewMarker(marker, lp))
+
+            // The crosshair is touchable so it can be long-pressed to customise the target even
+            // outside edit mode; an injected tap still passes through because [suppressOcclusion]
+            // makes any marker over the tap point non-touchable for the duration of the injection.
+            var downX = 0f
+            var downY = 0f
+            var longRunnable: Runnable? = null
+            fun cancelLong() { longRunnable?.let { handler.removeCallbacks(it) }; longRunnable = null }
+            marker.setOnTouchListener { v, e ->
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = e.rawX; downY = e.rawY
+                        cancelLong()
+                        val r = Runnable {
+                            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            onTargetLongPressed(c)
+                        }
+                        longRunnable = r
+                        handler.postDelayed(r, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (abs(e.rawX - downX) > touchSlop || abs(e.rawY - downY) > touchSlop) cancelLong()
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { cancelLong(); true }
+                    else -> false
+                }
+            }
+
+            viewMarkers.add(ViewMarker(marker, lp, c))
             runCatching { wm.addView(marker, lp) }
         }
     }
@@ -744,7 +781,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             if (!markerMoved && editMode && marker.view.isAttachedToWindow) {
                 markerLongPressed = true
                 marker.view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                showTargetCustomizePanel(marker.config)
+                onTargetLongPressed(marker.config)
             }
         }
         markerLongPressRunnable = r
@@ -1051,6 +1088,119 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
     }
 
+    /** Long-pressing a target enters edit mode (like a button) then opens the target action menu. */
+    private fun onTargetLongPressed(config: KeyConfig) {
+        if (!editMode) setEditMode(true)
+        showTargetMenu(config)
+    }
+
+    /**
+     * Compact action menu for a tap target, mirroring the per-button menu: opened by long-pressing
+     * the crosshair, it lists Customize (style/size/colour/opacity) and Clear tap target. Anchored
+     * to the target point and reusing [keyMenu] so only one menu shows at a time.
+     */
+    private fun showTargetMenu(config: KeyConfig) {
+        removeKeyMenu()
+        removeCustomizePanel()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0xF21F1F24.toInt())
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), 0x33FFFFFF)
+            }
+            elevation = dp(10).toFloat()
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+        }
+
+        val header = TextView(this).apply {
+            text = "Target"
+            setTextColor(0xFFBBBBBB.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(typeface, Typeface.BOLD)
+            isAllCaps = true
+            letterSpacing = 0.06f
+            setPadding(dp(16), dp(4), dp(16), dp(8))
+        }
+        card.addView(header)
+
+        fun item(glyph: String, text: String, destructive: Boolean, onClick: () -> Unit) {
+            val row = TextView(this).apply {
+                this.text = "$glyph\u2002\u2002$text"
+                setTextColor(if (destructive) 0xFFFF6B6B.toInt() else 0xFFFFFFFF.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(13), dp(36), dp(13))
+                isClickable = true
+                background = rippleBackground()
+                setOnClickListener {
+                    removeKeyMenu()
+                    onClick()
+                }
+            }
+            card.addView(
+                row,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        item("\u270E", "Customize", false) { showTargetCustomizePanel(config) }
+        item("\u2316", "Clear tap target", true) { clearTarget(config) }
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+
+        card.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_OUTSIDE) removeKeyMenu()
+            false
+        }
+
+        keyMenu = card
+        card.alpha = 0f
+        runCatching { wm.addView(card, lp) }
+
+        card.post {
+            val (sw, sh) = screenSize()
+            val live = keyViews.firstOrNull { it.config.id == config.id }?.config ?: config
+            val anchorX = if (live.targetX >= 0) live.targetX else sw / 2
+            val anchorY = if (live.targetY >= 0) live.targetY else sh / 2
+            var x = anchorX - card.width / 2
+            var y = anchorY + dp(28)
+            if (y + card.height > sh - dp(8)) y = anchorY - card.height - dp(28)
+            x = x.coerceIn(dp(8), max(dp(8), sw - card.width - dp(8)))
+            y = y.coerceIn(dp(8), max(dp(8), sh - card.height - dp(8)))
+            lp.x = x
+            lp.y = y
+            runCatching { wm.updateViewLayout(card, lp) }
+            card.alpha = 1f
+        }
+    }
+
+    /** Clears a key's recorded tap target so it taps where the button sits. */
+    private fun clearTarget(config: KeyConfig) {
+        val live = keyViews.firstOrNull { it.config.id == config.id }?.config ?: config
+        live.targetX = -1
+        live.targetY = -1
+        KeyStore.upsert(this, live)
+        refreshTargetMarkers()
+        refreshViewMarkers()
+        Toast.makeText(this, "Tap target cleared \u2014 taps where the button sits", Toast.LENGTH_SHORT).show()
+    }
+
     private fun duplicateKey(config: KeyConfig) {
         val existing = KeyStore.load(this)
         val (sw, sh) = screenSize()
@@ -1345,6 +1495,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun showTargetCustomizePanel(config: KeyConfig) {
         removeKeyMenu()
         removeCustomizePanel()
+        // Enter edit mode first (like long-pressing a button), so the live mini-crosshair is replaced
+        // by the larger draggable edit marker — which is added before this panel and therefore stays
+        // behind it — and so the target can also be repositioned while customizing.
+        if (!editMode) setEditMode(true)
         val density = resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
         val draft = config.copy()
@@ -1443,6 +1597,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 KeyStore.upsert(this, draft)
             }
             refreshTargetMarkers()
+            refreshViewMarkers()
             raiseCustomizePanel()
         }
 
