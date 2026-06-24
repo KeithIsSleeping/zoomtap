@@ -33,6 +33,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -99,6 +100,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var markerStartX = 0
     private var markerStartY = 0
     private var markerMoved = false
+    private var markerLongPressed = false
+    private var markerLongPressRunnable: Runnable? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -584,12 +587,17 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         removeViewMarkers()
         if (editMode) return
         val density = resources.displayMetrics.density
-        val size = (38 * density).toInt()
         val (sw, sh) = screenSize()
         keyViews.forEach { kv ->
             val c = kv.config
             if (c.targetX < 0 || c.targetY < 0) return@forEach
-            val marker = TargetCrosshairView(this, "", c.backgroundColor, mini = true)
+            // A Hidden target shows nothing over the live screen (the tap still happens).
+            if (c.targetStyle == KeyConfig.Companion.TargetStyle.HIDDEN) return@forEach
+            val size = (38 * density * targetScale(c)).toInt()
+            val marker = TargetCrosshairView(
+                this, "", targetTint(c),
+                mini = true, style = c.targetStyle, scale = targetScale(c), opacityPct = c.targetOpacity
+            )
             val lp = WindowManager.LayoutParams(
                 size, size,
                 overlayType(),
@@ -609,6 +617,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     private fun removeTargetMarkers() {
+        clearMarkerLongPress()
         targetMarkers.forEach { runCatching { wm.removeView(it.view) } }
         targetMarkers.clear()
         activeMarker = null
@@ -638,13 +647,29 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         return best
     }
 
+    private fun targetScale(config: KeyConfig): Float = config.targetSize.coerceIn(50, 160) / 100f
+
+    /** The crosshair colour: an explicit [KeyConfig.targetColor], or the button's colour when unset (0). */
+    private fun targetTint(config: KeyConfig): Int =
+        (if (config.targetColor == 0) config.backgroundColor else config.targetColor) or 0xFF000000.toInt()
+
     private fun addTargetMarker(keyView: OverlayKeyView) {
         val config = keyView.config
         val density = resources.displayMetrics.density
-        val size = (150 * density).toInt()
+        val scale = targetScale(config)
+        val size = (150 * density * scale).toInt()
         val keyLp = keyView.params
 
-        val marker = TargetCrosshairView(this, config.label, config.backgroundColor)
+        // While editing, a Hidden target is shown as a faint crosshair ghost so it can still be
+        // grabbed, moved and customised; over the live screen (refreshViewMarkers) it draws nothing.
+        val hidden = config.targetStyle == KeyConfig.Companion.TargetStyle.HIDDEN
+        val drawStyle = if (hidden) KeyConfig.Companion.TargetStyle.CROSSHAIR else config.targetStyle
+        val drawOpacity = if (hidden) 45 else config.targetOpacity
+
+        val marker = TargetCrosshairView(
+            this, config.label, targetTint(config),
+            mini = false, style = drawStyle, scale = scale, opacityPct = drawOpacity
+        )
 
         val (sw, sh) = screenSize()
         val centerX = if (config.targetX >= 0) config.targetX
@@ -676,14 +701,19 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                     markerDownX = event.rawX; markerDownY = event.rawY
                     markerStartX = chosen.lp.x; markerStartY = chosen.lp.y
                     markerMoved = false
+                    markerLongPressed = false
+                    scheduleMarkerLongPress(chosen)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val chosen = activeMarker
                     if (chosen != null) {
                         val dx = event.rawX - markerDownX
                         val dy = event.rawY - markerDownY
-                        if (abs(dx) > slop || abs(dy) > slop) markerMoved = true
-                        if (markerMoved) {
+                        if (abs(dx) > slop || abs(dy) > slop) {
+                            markerMoved = true
+                            clearMarkerLongPress()
+                        }
+                        if (markerMoved && !markerLongPressed) {
                             chosen.lp.x = markerStartX + dx.toInt()
                             chosen.lp.y = markerStartY + dy.toInt()
                             runCatching { wm.updateViewLayout(chosen.view, chosen.lp) }
@@ -691,8 +721,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    clearMarkerLongPress()
                     val chosen = activeMarker
-                    if (chosen != null && markerMoved) {
+                    if (chosen != null && markerMoved && !markerLongPressed) {
                         chosen.config.targetX = chosen.lp.x + chosen.size / 2
                         chosen.config.targetY = chosen.lp.y + chosen.size / 2
                         KeyStore.upsert(this, chosen.config)
@@ -705,6 +736,24 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
         targetMarkers.add(entry)
         runCatching { wm.addView(marker, lp) }
+    }
+
+    private fun scheduleMarkerLongPress(marker: TargetMarker) {
+        clearMarkerLongPress()
+        val r = Runnable {
+            if (!markerMoved && editMode && marker.view.isAttachedToWindow) {
+                markerLongPressed = true
+                marker.view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                showTargetCustomizePanel(marker.config)
+            }
+        }
+        markerLongPressRunnable = r
+        handler.postDelayed(r, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+    }
+
+    private fun clearMarkerLongPress() {
+        markerLongPressRunnable?.let { handler.removeCallbacks(it) }
+        markerLongPressRunnable = null
     }
 
     private fun refreshEditToolbar() {
@@ -1049,8 +1098,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     /**
      * Bottom-docked panel for editing a single key (name, colours, opacity, corner radius, text
-     * size) entirely on the overlay, with live preview on the on-screen key. "Set tap target"
-     * hands off to the existing record flow; "Done" persists and closes.
+     * size) entirely on the overlay, with a live sample button at the top and live preview on the
+     * on-screen key. "Set tap target" hands off to the existing record flow; "Done" persists and
+     * closes.
      */
     private fun showCustomizePanel(config: KeyConfig) {
         removeKeyMenu()
@@ -1061,7 +1111,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
         // Base the working draft on the live key so its current dragged position/size is preserved.
         val draft = (keyView?.config ?: config).copy()
+        // Assigned once the in-panel sample exists; preview() drives both the real key and the sample.
+        var refreshSample: () -> Unit = {}
         fun preview() {
+            refreshSample()
             val kv = keyView ?: return
             val live = kv.config
             kv.updateFromConfig(draft.copy(x = live.x, y = live.y, width = live.width, height = live.height))
@@ -1106,6 +1159,44 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         header.addView(title)
         header.addView(close)
         container.addView(header)
+
+        // A live sample button sits above the editor so changes are visible even when the real key
+        // is behind the panel or off elsewhere. It mirrors the draft and shrinks to fit the strip.
+        val sample = TextView(this).apply {
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+        }
+        val sampleArea = FrameLayout(this).apply {
+            setPadding(0, dp(2), 0, dp(12))
+            addView(sample, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            ))
+        }
+        container.addView(sampleArea)
+
+        fun updateButtonSample() {
+            val maxH = dp(88)
+            val factor = (maxH.toFloat() / draft.height.coerceAtLeast(1)).coerceAtMost(1f)
+            val w = (draft.width * factor).toInt().coerceIn(dp(48), dp(220))
+            val h = (draft.height * factor).toInt().coerceIn(dp(40), maxH)
+            sample.layoutParams = FrameLayout.LayoutParams(w, h, Gravity.CENTER)
+            sample.background = GradientDrawable().apply {
+                setColor(draft.backgroundColor or 0xFF000000.toInt())
+                cornerRadius = draft.cornerRadius * density * factor
+            }
+            sample.alpha = draft.opacity.coerceIn(15, 100) / 100f
+            sample.text = draft.label
+            sample.setTextColor(draft.textColor)
+            sample.setTextSize(
+                TypedValue.COMPLEX_UNIT_PX,
+                draft.textSize * resources.displayMetrics.scaledDensity * factor
+            )
+            sample.requestLayout()
+        }
+        refreshSample = ::updateButtonSample
+        updateButtonSample()
 
         // The editor content (a ScrollView) flexes to fill, so it scrolls if the panel is capped.
         container.addView(
@@ -1216,7 +1307,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             val maxH = (sh * 0.72f).toInt()
             if (container.height > maxH) {
                 val svParams = binding.root.layoutParams
-                svParams.height = (maxH - header.height - footer.height).coerceAtLeast(dp(120))
+                svParams.height = (maxH - header.height - footer.height - sampleArea.height)
+                    .coerceAtLeast(dp(120))
                 binding.root.layoutParams = svParams
                 lp.height = maxH
                 binding.root.requestLayout()
@@ -1234,6 +1326,323 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         keyViews.firstOrNull { it.config.id == merged.id }?.updateFromConfig(merged.copy())
         refreshTargetMarkers()
         refreshViewMarkers()
+    }
+
+    /** Lifts the open customize/target panel back above any windows added after it (e.g. rebuilt
+     *  markers). On this device updateViewLayout raises a window to the top of its layer. */
+    private fun raiseCustomizePanel() {
+        val p = customizePanel ?: return
+        val lp = p.layoutParams as? WindowManager.LayoutParams ?: return
+        if (p.isAttachedToWindow) runCatching { wm.updateViewLayout(p, lp) }
+    }
+
+    /**
+     * Bottom-docked panel for customising a key's tap target (crosshair) via long-press: style
+     * (incl. Hidden), size, colour and opacity, with a live sample at the top and a live preview on
+     * the on-screen crosshair. Persists immediately as the user edits (the marker reflects the live
+     * config), so "Done" simply closes.
+     */
+    private fun showTargetCustomizePanel(config: KeyConfig) {
+        removeKeyMenu()
+        removeCustomizePanel()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val draft = config.copy()
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0xFA17171B.toInt())
+                cornerRadii = floatArrayOf(
+                    dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(),
+                    0f, 0f, 0f, 0f
+                )
+            }
+            elevation = dp(16).toFloat()
+            setPadding(dp(20), dp(8), dp(20), dp(16))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(2))
+        }
+        val title = TextView(this).apply {
+            text = "Target"
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val close = TextView(this).apply {
+            text = "\u2715"
+            setTextColor(0xFFBBBBBB.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            isClickable = true
+            background = rippleBackground()
+            setOnClickListener { removeCustomizePanel() }
+        }
+        header.addView(title)
+        header.addView(close)
+        container.addView(header)
+
+        // Live sample, drawn on a dark tile so any colour reads. Recreated on every change because
+        // the crosshair view's style/size/colour/opacity are fixed at construction.
+        val sampleArea = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(0xFF101014.toInt())
+                cornerRadius = dp(14).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(132)
+            ).apply { topMargin = dp(6); bottomMargin = dp(12) }
+        }
+        container.addView(sampleArea)
+
+        fun updateTargetSample() {
+            sampleArea.removeAllViews()
+            val hidden = draft.targetStyle == KeyConfig.Companion.TargetStyle.HIDDEN
+            val sampleScale = (draft.targetSize.coerceIn(50, 160) / 100f) * 0.62f
+            val tcv = TargetCrosshairView(
+                this, "", targetTint(draft),
+                mini = false,
+                style = if (hidden) KeyConfig.Companion.TargetStyle.CROSSHAIR else draft.targetStyle,
+                scale = sampleScale,
+                opacityPct = if (hidden) 40 else draft.targetOpacity
+            )
+            sampleArea.addView(tcv, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            if (hidden) {
+                val cap = TextView(this).apply {
+                    text = "Hidden \u2014 no marker shown on screen"
+                    setTextColor(0xFFBBBBBB.toInt())
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    gravity = Gravity.CENTER
+                }
+                sampleArea.addView(cap, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                ).apply { bottomMargin = dp(8) })
+            }
+        }
+
+        fun previewTarget() {
+            updateTargetSample()
+            val liveCfg = keyViews.firstOrNull { it.config.id == config.id }?.config
+            if (liveCfg != null) {
+                liveCfg.targetStyle = draft.targetStyle
+                liveCfg.targetSize = draft.targetSize
+                liveCfg.targetColor = draft.targetColor
+                liveCfg.targetOpacity = draft.targetOpacity
+                KeyStore.upsert(this, liveCfg)
+            } else {
+                KeyStore.upsert(this, draft)
+            }
+            refreshTargetMarkers()
+            raiseCustomizePanel()
+        }
+
+        // --- Scrollable controls (so the panel never clips on short/landscape screens) ---
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(content, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        container.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        // --- Style picker ---
+        content.addView(sectionLabel("Style"))
+        val styleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val styleChips = mutableMapOf<Int, TextView>()
+        fun refreshStyleChips() {
+            styleChips.forEach { (style, chip) ->
+                val sel = style == draft.targetStyle
+                chip.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(9).toFloat()
+                    setColor(if (sel) 0xFF3F51B5.toInt() else 0x22FFFFFF)
+                    setStroke(dp(if (sel) 2 else 1), if (sel) 0xFFFFFFFF.toInt() else 0x33FFFFFF)
+                }
+                chip.setTextColor(if (sel) 0xFFFFFFFF.toInt() else 0xFFCCCCCC.toInt())
+            }
+        }
+        KeyConfig.Companion.TargetStyle.ALL.forEach { style ->
+            val chip = TextView(this).apply {
+                text = KeyConfig.Companion.TargetStyle.name(style)
+                isAllCaps = false
+                maxLines = 1
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                isClickable = true
+                setOnClickListener {
+                    draft.targetStyle = style
+                    refreshStyleChips()
+                    previewTarget()
+                }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginEnd = dp(5) }
+            }
+            styleChips[style] = chip
+            styleRow.addView(chip)
+        }
+        content.addView(styleRow)
+        refreshStyleChips()
+
+        // --- Size ---
+        val sizeValue = sectionLabel("Size: ${draft.targetSize}%")
+        content.addView(sizeValue)
+        content.addView(SeekBar(this).apply {
+            max = 160
+            progress = draft.targetSize
+            setOnSeekBarChangeListener(seekListener {
+                val v = max(50, it)
+                draft.targetSize = v
+                sizeValue.text = "Size: ${v}%"
+                previewTarget()
+            })
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        })
+
+        // --- Opacity ---
+        val opacityValue = sectionLabel("Opacity: ${draft.targetOpacity}%")
+        content.addView(opacityValue)
+        content.addView(SeekBar(this).apply {
+            max = 100
+            progress = draft.targetOpacity
+            setOnSeekBarChangeListener(seekListener {
+                val v = max(15, it)
+                draft.targetOpacity = v
+                opacityValue.text = "Opacity: ${v}%"
+                previewTarget()
+            })
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        })
+
+        // --- Colour (with a "follow button" option) ---
+        content.addView(sectionLabel("Color"))
+        val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        content.addView(colorRow)
+        buildTargetSwatches(colorRow, draft.targetColor, config.backgroundColor) {
+            draft.targetColor = it
+            previewTarget()
+        }
+
+        val done = Button(this).apply {
+            text = "Done"
+            isAllCaps = false
+            setOnClickListener { removeCustomizePanel() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+        }
+        container.addView(done)
+
+        updateTargetSample()
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.BOTTOM }
+
+        container.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_OUTSIDE) removeCustomizePanel()
+            false
+        }
+
+        customizePanel = container
+        container.alpha = 0f
+        runCatching { wm.addView(container, lp) }
+        container.post {
+            // Cap total height so the scrollable controls shrink instead of pushing Done off-screen.
+            val sh = screenSize().second
+            val maxH = (sh * 0.78f).toInt()
+            if (container.height > maxH) {
+                val overflow = container.height - maxH
+                val sp = scroll.layoutParams
+                sp.height = (scroll.height - overflow).coerceAtLeast(dp(120))
+                scroll.layoutParams = sp
+                lp.height = maxH
+                scroll.requestLayout()
+            }
+            runCatching { wm.updateViewLayout(container, lp) }
+            container.alpha = 1f
+        }
+    }
+
+    /** A left-aligned section label used by the target panel. */
+    private fun sectionLabel(text: String): TextView {
+        val density = resources.displayMetrics.density
+        return TextView(this).apply {
+            this.text = text
+            setTextColor(0xFFE0E0E0.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, (10 * density).toInt(), 0, (6 * density).toInt())
+        }
+    }
+
+    /**
+     * Builds the target colour row: a leading "follow button" chip (value 0, drawn in the button's
+     * colour with an A badge) followed by the standard palette. [selected] 0 highlights the follow
+     * chip; otherwise the matching swatch.
+     */
+    private fun buildTargetSwatches(row: LinearLayout, selected: Int, buttonColor: Int, onPick: (Int) -> Unit) {
+        row.removeAllViews()
+        val density = resources.displayMetrics.density
+        val sizePx = (40 * density).toInt()
+        val marginPx = (6 * density).toInt()
+        val values = listOf(0) + swatchPalette
+        val chips = mutableListOf<View>()
+
+        fun refresh(picked: Int) {
+            chips.forEachIndexed { i, v ->
+                val value = values[i]
+                val shown = if (value == 0) buttonColor or 0xFF000000.toInt() else value
+                val sel = if (value == 0) picked == 0
+                    else picked != 0 && (value and 0xFFFFFF) == (picked and 0xFFFFFF)
+                v.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(shown)
+                    setStroke((if (sel) 3 else 1).times(density).toInt(),
+                        if (sel) 0xFFFFFFFF.toInt() else 0x33FFFFFF)
+                }
+            }
+        }
+
+        values.forEach { value ->
+            val v = TextView(this).apply {
+                if (value == 0) {
+                    text = "A"
+                    gravity = Gravity.CENTER
+                    setTextColor(0xFFFFFFFF.toInt())
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                }
+                layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply { marginEnd = marginPx }
+                isClickable = true
+                setOnClickListener { onPick(value); refresh(value) }
+            }
+            row.addView(v)
+            chips.add(v)
+        }
+        refresh(selected)
     }
 
     private fun buildSwatches(row: LinearLayout, selected: Int, onPick: (Int) -> Unit) {

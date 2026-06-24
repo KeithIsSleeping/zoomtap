@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.View
+import com.precisionbuttons.app.model.KeyConfig.Companion.TargetStyle
 
 /**
  * A draggable crosshair that marks the exact point a Tap button will click. The view's centre is
@@ -22,13 +23,20 @@ class TargetCrosshairView(
     context: Context,
     private val label: String,
     tint: Int,
-    private val mini: Boolean = false
+    private val mini: Boolean = false,
+    private val style: Int = TargetStyle.CROSSHAIR,
+    private val scale: Float = 1f,
+    private val opacityPct: Int = 100
 ) : View(context) {
 
     private val density = resources.displayMetrics.density
-    private fun dp(v: Float) = v * density
+    private fun dp(v: Float) = v * density * scale
 
     private val color = tint or 0xFF000000.toInt()
+
+    init {
+        alpha = (opacityPct.coerceIn(0, 100)) / 100f
+    }
 
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -77,23 +85,36 @@ class TargetCrosshairView(
         val cy = height / 2f
         val ring = if (mini) dp(7f) else dp(26f)
         val tickOuter = if (mini) dp(13f) else dp(42f)
-
-        // Transparent ring around the target (outline only, so the spot stays visible)
-        canvas.drawCircle(cx, cy, ring, haloPaint)
-        canvas.drawCircle(cx, cy, ring, outlinePaint)
-        canvas.drawCircle(cx, cy, ring, ringPaint)
-
-        // Ticks reaching outward from the ring on each axis
-        drawTick(canvas, cx, cy - ring, cx, cy - tickOuter)
-        drawTick(canvas, cx, cy + ring, cx, cy + tickOuter)
-        drawTick(canvas, cx - ring, cy, cx - tickOuter, cy)
-        drawTick(canvas, cx + ring, cy, cx + tickOuter, cy)
-
-        // Centre dot marks the exact target pixel
         val dotOuter = if (mini) dp(2.6f) else dp(4.5f)
         val dotInner = if (mini) dp(1.6f) else dp(3f)
-        canvas.drawCircle(cx, cy, dotOuter, dotOutlinePaint)
-        canvas.drawCircle(cx, cy, dotInner, dotPaint)
+
+        val drawRing = style == TargetStyle.CROSSHAIR || style == TargetStyle.RING ||
+            style == TargetStyle.RETICLE
+        val drawTicks = style == TargetStyle.CROSSHAIR || style == TargetStyle.RETICLE
+        val drawDot = style != TargetStyle.RING
+        // RETICLE leaves a scope-like gap between the ring and the ticks; others touch the ring.
+        val tickInner = if (style == TargetStyle.RETICLE) ring + dp(6f) else ring
+
+        if (drawRing) {
+            canvas.drawCircle(cx, cy, ring, haloPaint)
+            canvas.drawCircle(cx, cy, ring, outlinePaint)
+            canvas.drawCircle(cx, cy, ring, ringPaint)
+        }
+
+        if (drawTicks) {
+            drawTick(canvas, cx, cy - tickInner, cx, cy - tickOuter)
+            drawTick(canvas, cx, cy + tickInner, cx, cy + tickOuter)
+            drawTick(canvas, cx - tickInner, cy, cx - tickOuter, cy)
+            drawTick(canvas, cx + tickInner, cy, cx + tickOuter, cy)
+        }
+
+        if (drawDot) {
+            // A standalone dot reads better a bit larger than the crosshair's centre pip.
+            val outer = if (style == TargetStyle.DOT) dotOuter * 1.7f else dotOuter
+            val inner = if (style == TargetStyle.DOT) dotInner * 1.7f else dotInner
+            canvas.drawCircle(cx, cy, outer, dotOutlinePaint)
+            canvas.drawCircle(cx, cy, inner, dotPaint)
+        }
 
         // Label pill, offset below the centre so it never obscures the point
         if (!mini && label.isNotBlank()) {

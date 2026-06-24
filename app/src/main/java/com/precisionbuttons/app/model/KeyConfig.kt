@@ -24,7 +24,11 @@ data class KeyConfig(
     var textColor: Int = 0xFFFFFFFF.toInt(),
     var cornerRadius: Int = 24,
     var textSize: Int = 18,
-    var opacity: Int = 100
+    var opacity: Int = 100,
+    var targetStyle: Int = 0,
+    var targetSize: Int = 100,
+    var targetColor: Int = 0,
+    var targetOpacity: Int = 100
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -41,6 +45,10 @@ data class KeyConfig(
         put("cornerRadius", cornerRadius)
         put("textSize", textSize)
         put("opacity", opacity)
+        put("targetStyle", targetStyle)
+        put("targetSize", targetSize)
+        put("targetColor", targetColor)
+        put("targetOpacity", targetOpacity)
     }
 
     companion object {
@@ -58,8 +66,32 @@ data class KeyConfig(
             textColor = o.optInt("textColor", 0xFFFFFFFF.toInt()),
             cornerRadius = o.optInt("cornerRadius", 24),
             textSize = o.optInt("textSize", 18),
-            opacity = o.optInt("opacity", 100)
+            opacity = o.optInt("opacity", 100),
+            targetStyle = o.optInt("targetStyle", 0),
+            targetSize = o.optInt("targetSize", 100),
+            targetColor = o.optInt("targetColor", 0),
+            targetOpacity = o.optInt("targetOpacity", 100)
         )
+
+        /**
+         * Target crosshair styles. [HIDDEN] draws nothing over the screen in normal mode (the tap
+         * still happens); it stays visible while editing so it can still be moved/customised.
+         */
+        object TargetStyle {
+            const val CROSSHAIR = 0
+            const val DOT = 1
+            const val RING = 2
+            const val RETICLE = 3
+            const val HIDDEN = 4
+            val ALL = listOf(CROSSHAIR, DOT, RING, RETICLE, HIDDEN)
+            fun name(style: Int) = when (style) {
+                DOT -> "Dot"
+                RING -> "Ring"
+                RETICLE -> "Reticle"
+                HIDDEN -> "Hidden"
+                else -> "Crosshair"
+            }
+        }
 
         /**
          * Palette of background colours assigned to new keys, in order. Mirrors the coloured
