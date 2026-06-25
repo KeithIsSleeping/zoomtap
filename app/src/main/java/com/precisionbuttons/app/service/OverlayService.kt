@@ -868,19 +868,19 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            // One uniform panel: the EDITING header and the controls row share this single background.
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(14).toFloat()
+                setColor(0xEE1A1A1A.toInt())
+            }
         }
 
         val accent = 0xFFFFB300.toInt() // amber — signals "edit mode", distinct from the green Done
         val badge = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(14).toFloat()
-                setColor(0xF21A1A1A.toInt())
-                setStroke(dp(1), (accent and 0xFFFFFF) or 0x66000000)
-            }
-            setPadding(dp(11), dp(5), dp(12), dp(5))
+            setPadding(dp(11), dp(6), dp(12), dp(6))
         }
         val dot = View(this).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent) }
@@ -899,16 +899,18 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         badge.addView(badgeText)
         root.addView(badge, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(6) })
+        ))
+
+        // Hairline separating the header from the controls, so they read as one panel (no gap).
+        val headerDivider = View(this).apply {
+            setBackgroundColor(0x22FFFFFF)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        }
+        root.addView(headerDivider)
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(14).toFloat()
-                setColor(0xEE1A1A1A.toInt())
-            }
             setPadding(0, dp(6), dp(8), dp(6))
         }
 
@@ -942,7 +944,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         var startY = 0
         var dragging = false
         val slop = 8 * density
-        dragHandle.setOnTouchListener { _, event ->
+        val dragListener = View.OnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX; downY = event.rawY
@@ -970,6 +972,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             }
             true
         }
+        dragHandle.setOnTouchListener(dragListener)
+        // The EDITING header is also a drag surface, so the panel can be moved by its top bar.
+        badge.setOnTouchListener(dragListener)
 
         fun toolbarButton(text: String, onClick: () -> Unit) = Button(this).apply {
             this.text = text
