@@ -79,6 +79,7 @@ class TargetCrosshairView(
         color = this@TargetCrosshairView.color
         style = Paint.Style.FILL
     }
+    private val labelRect = RectF()
 
     /**
      * The visible graphic's extents (positive px distances from the centre: left, top, right,
@@ -144,13 +145,13 @@ class TargetCrosshairView(
             val padH = dp(8f)
             val padV = dp(4f)
             val baseline = cy + tickOuter + dp(16f)
-            val rect = RectF(
+            labelRect.set(
                 cx - tw / 2 - padH,
                 baseline - dp(12f) - padV,
                 cx + tw / 2 + padH,
                 baseline + padV
             )
-            canvas.drawRoundRect(rect, dp(7f), dp(7f), labelBgPaint)
+            canvas.drawRoundRect(labelRect, dp(7f), dp(7f), labelBgPaint)
             canvas.drawText(label, cx, baseline, labelPaint)
         }
     }

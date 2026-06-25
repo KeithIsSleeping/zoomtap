@@ -52,7 +52,7 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * Foreground service that renders the on-screen keys and a floating control handle on top of
+ * Foreground service that renders the on-screen keys and the in-overlay edit chrome on top of
  * every other app. Receives commands through intent actions (see companion constants).
  */
 @SuppressLint("ClickableViewAccessibility")
@@ -197,20 +197,39 @@ class OverlayService : Service(), OverlayKeyView.Listener {
      * — re-laying-out too early would place keys against stale dimensions and leave them displaced.
      */
     private fun handleDisplayChange() {
+        applyDisplayChange()
+        // Coalesce: both onConfigurationChanged and the DisplayListener can fire for one rotation,
+        // and the metrics can settle a frame or two after the callback. Re-post a single settled
+        // pass (replacing any pending one) so the final positions are always against the settled
+        // display without rebuilding overlays several times.
+        handler.removeCallbacks(settleRelayout)
+        handler.postDelayed(settleRelayout, 150)
+    }
+
+    private val settleRelayout = Runnable { applyDisplayChange() }
+
+    /**
+     * Re-applies overlay geometry for the current rotation. Keys and the live-screen crosshairs are
+     * repositioned in place (updateViewLayout) so they never flicker; the draggable edit crosshairs
+     * (shown only while editing) are rebuilt, which is uncommon during rotation.
+     */
+    private fun applyDisplayChange() {
         relayoutWithinBounds()
-        // A couple of deferred passes catch devices that report the rotation before the window
-        // metrics have fully updated, so the final positions are always against the settled display.
-        // Markers are rebuilt only on the deferred passes to avoid flicker against stale dimensions.
-        handler.postDelayed({
-            relayoutWithinBounds()
-            refreshTargetMarkers()
-            refreshViewMarkers()
-        }, 120)
-        handler.postDelayed({
-            relayoutWithinBounds()
-            refreshTargetMarkers()
-            refreshViewMarkers()
-        }, 350)
+        repositionViewMarkers()
+        if (editMode) refreshTargetMarkers()
+    }
+
+    /** Moves each live-screen target crosshair to its target's new screen position, in place. */
+    private fun repositionViewMarkers() {
+        if (viewMarkers.isEmpty()) return
+        val (sw, sh) = screenSize()
+        viewMarkers.forEach { m ->
+            val size = m.lp.width
+            val (scx, scy) = naturalToScreen(m.config.targetX, m.config.targetY)
+            m.lp.x = (scx - size / 2).coerceIn(0, max(0, sw - size))
+            m.lp.y = (scy - size / 2).coerceIn(0, max(0, sh - size))
+            if (m.view.isAttachedToWindow) runCatching { wm.updateViewLayout(m.view, m.lp) }
+        }
     }
 
     override fun onDestroy() {
@@ -390,11 +409,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onKeyPressed(config: KeyConfig) {
         performTap(config)
-        sendBroadcast(Intent(ACTION_KEY_PRESSED).apply {
-            setPackage(packageName)
-            putExtra(EXTRA_KEY_ID, config.id)
-            putExtra(EXTRA_KEY_LABEL, config.label)
-        })
     }
 
     override fun onKeyLongPressed(view: OverlayKeyView, config: KeyConfig) {
@@ -430,6 +444,16 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
         injecting = true
         val dimmed = suppressOcclusion(cx, cy)
+        if (dimmed.isEmpty()) {
+            // Nothing of ours covers the tap point (the common case for a recorded target, whose
+            // live crosshair is non-touchable): dispatch immediately for minimum latency.
+            service.tap(cx, cy)
+            injecting = false
+            return
+        }
+        // An opaque/touchable window of ours sits over the tap point (e.g. tapping the button's own
+        // location). It was just set to alpha 0 + non-touchable; wait one short beat for that window
+        // change to land before tapping, else the tapjacking guard drops or the window swallows it.
         handler.postDelayed({
             service.tap(cx, cy)
             handler.postDelayed({
@@ -445,7 +469,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
      * window would also swallow the injected tap before it reached the app. For every one of our
      * windows covering the tap point, briefly drop to alpha 0 (zero occlusion) and make it
      * non-touchable, returning them so [restoreOcclusion] can put them back. The dismiss scrim is
-     * kept at alpha 0 already, so it never contributes.
+     * kept at alpha 0 already, so it never contributes. Live-screen target crosshairs are already
+     * non-touchable and display-only, so they pass a synthetic tap through untouched and are not
+     * considered here — which is what lets a recorded-target tap dispatch with no delay.
      */
     private fun suppressOcclusion(x: Float, y: Float): List<DimmedWindow> {
         val dimmed = mutableListOf<DimmedWindow>()
@@ -458,7 +484,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             runCatching { wm.updateViewLayout(view, lp) }
         }
         keyViews.forEach { kv -> kv.params?.let { if (windowContains(it, x, y)) dim(kv, it) } }
-        viewMarkers.forEach { if (windowContains(it.lp, x, y)) dim(it.view, it.lp) }
         return dimmed
     }
 
@@ -526,6 +551,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun showCaptureLayer() {
         recordBar?.let { runCatching { wm.removeView(it) } }
         recordBar = null
+        captureLayer?.let { runCatching { wm.removeView(it) } }
+        captureLayer = null
 
         val density = resources.displayMetrics.density
         val layer = FrameLayout(this).apply { setBackgroundColor(0x66000000) }
@@ -592,7 +619,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         captureLayer = null
     }
 
-    // --- Edit mode + control handle ------------------------------------------
+    // --- Edit mode ------------------------------------------------------------
 
     private fun setEditMode(enabled: Boolean) {
         editMode = enabled
@@ -687,24 +714,26 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         removeViewMarkers()
         if (editMode) return
         val density = resources.displayMetrics.density
-        val touchSlop = android.view.ViewConfiguration.get(this).scaledTouchSlop
         val (sw, sh) = screenSize()
         keyViews.forEach { kv ->
             val c = kv.config
             if (c.targetX < 0 || c.targetY < 0) return@forEach
             // A Hidden target shows nothing over the live screen (the tap still happens).
             if (c.targetStyle == KeyConfig.Companion.TargetStyle.HIDDEN) return@forEach
-            val visualSize = (38 * density * targetScale(c)).toInt()
-            // Give the window a comfortable minimum touch target so the crosshair can be long-pressed.
-            val size = max(visualSize, (44 * density).toInt())
+            val size = (38 * density * targetScale(c)).toInt()
             val marker = TargetCrosshairView(
                 this, "", targetTint(c),
                 mini = true, style = c.targetStyle, scale = targetScale(c), opacityPct = c.targetOpacity
             )
+            // The live-screen crosshair is display-only and non-touchable: a synthetic tap passes
+            // straight through it with no per-tap window change, so targeted taps fire instantly
+            // (no occlusion-suppression delay). The target is customised via the button's long-press
+            // menu or by entering edit mode (where a full, draggable crosshair replaces this one).
             val lp = WindowManager.LayoutParams(
                 size, size,
                 overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
@@ -714,36 +743,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 x = (scx - size / 2).coerceIn(0, max(0, sw - size))
                 y = (scy - size / 2).coerceIn(0, max(0, sh - size))
             }
-
-            // The crosshair is touchable so it can be long-pressed to customise the target even
-            // outside edit mode; an injected tap still passes through because [suppressOcclusion]
-            // makes any marker over the tap point non-touchable for the duration of the injection.
-            var downX = 0f
-            var downY = 0f
-            var longRunnable: Runnable? = null
-            fun cancelLong() { longRunnable?.let { handler.removeCallbacks(it) }; longRunnable = null }
-            marker.setOnTouchListener { v, e ->
-                when (e.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downX = e.rawX; downY = e.rawY
-                        cancelLong()
-                        val r = Runnable {
-                            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                            onTargetLongPressed(c)
-                        }
-                        longRunnable = r
-                        handler.postDelayed(r, android.view.ViewConfiguration.getLongPressTimeout().toLong())
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (abs(e.rawX - downX) > touchSlop || abs(e.rawY - downY) > touchSlop) cancelLong()
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { cancelLong(); true }
-                    else -> false
-                }
-            }
-
             viewMarkers.add(ViewMarker(marker, lp, c))
             runCatching { wm.addView(marker, lp) }
         }
@@ -1280,8 +1279,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         compute: (cw: Int, ch: Int) -> Pair<Int, Int>
     ) {
         var lastH = -1
-        card.viewTreeObserver.addOnGlobalLayoutListener(object :
-            android.view.ViewTreeObserver.OnGlobalLayoutListener {
+        val listener = object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
             override fun onGlobalLayout() {
                 if (!card.isAttachedToWindow) return
                 val h = card.height
@@ -1292,6 +1290,16 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 lp.y = y
                 runCatching { wm.updateViewLayout(card, lp) }
                 card.post { card.alpha = 1f }
+            }
+        }
+        card.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        // Remove the listener when the menu detaches, otherwise it stays registered on the window's
+        // ViewTreeObserver and leaks the detached card (and this service) every time a menu is shown.
+        card.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) {
+                runCatching { card.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
+                card.removeOnAttachStateChangeListener(this)
             }
         })
     }
@@ -2218,10 +2226,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         const val ACTION_OPEN = "com.precisionbuttons.app.OPEN"
         const val ACTION_ADD = "com.precisionbuttons.app.ADD"
         const val ACTION_STOP = "com.precisionbuttons.app.STOP"
-
-        const val ACTION_KEY_PRESSED = "com.precisionbuttons.app.KEY_PRESSED"
-        const val EXTRA_KEY_ID = "key_id"
-        const val EXTRA_KEY_LABEL = "key_label"
 
         fun start(context: Context) {
             context.startForegroundService(

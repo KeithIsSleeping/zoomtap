@@ -83,10 +83,14 @@ class OverlayKeyView(
     private val cornerHandle = View(context)
     private val rightHandle = View(context)
     private val bottomHandle = View(context)
+    // Reused so [applyConfig] (called continuously while dragging customize sliders) mutates one
+    // drawable instead of allocating a new one each frame.
+    private val bodyBg = GradientDrawable()
 
     init {
         label.gravity = Gravity.CENTER
         label.includeFontPadding = false
+        body.background = bodyBg
         body.addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
@@ -97,6 +101,10 @@ class OverlayKeyView(
         clipChildren = false
         clipToPadding = false
         listOf(cornerHandle, rightHandle, bottomHandle).forEach { it.visibility = GONE }
+        // Handle arrow drawables are fixed (density only), so create them once here, not per applyConfig.
+        rightHandle.background = DoubleArrowDrawable(DoubleArrowDrawable.Orientation.HORIZONTAL, density)
+        bottomHandle.background = DoubleArrowDrawable(DoubleArrowDrawable.Orientation.VERTICAL, density)
+        cornerHandle.background = DoubleArrowDrawable(DoubleArrowDrawable.Orientation.DIAGONAL, density)
 
         applyConfig()
         setupBodyTouch()
@@ -147,20 +155,19 @@ class OverlayKeyView(
     var pointScreenToNatural: (Int, Int) -> Pair<Int, Int> = { x, y -> x to y }
 
     fun applyConfig() {
-        body.background = GradientDrawable().apply {
-            // Opacity is owned solely by [config.opacity] (applied as body.alpha below), so render
-            // the fill fully opaque regardless of any alpha stored in the colour. This keeps a key's
-            // look in sync with the customize panel's opacity slider, including older saved keys whose
-            // colour carried a translucent alpha.
-            setColor(config.backgroundColor or 0xFF000000.toInt())
-            cornerRadius = config.cornerRadius * density
-            if (editMode) setStroke((2 * density).toInt(), 0xFFFFFFFF.toInt())
-        }
+        // Opacity is owned solely by [config.opacity] (applied as body.alpha below), so render the
+        // fill fully opaque regardless of any alpha stored in the colour. This keeps a key's look in
+        // sync with the customize panel's opacity slider, including older saved keys whose colour
+        // carried a translucent alpha.
+        bodyBg.setColor(config.backgroundColor or 0xFF000000.toInt())
+        bodyBg.cornerRadius = config.cornerRadius * density
+        if (editMode) bodyBg.setStroke((2 * density).toInt(), 0xFFFFFFFF.toInt())
+        else bodyBg.setStroke(0, 0)
         body.alpha = (config.opacity.coerceIn(15, 100)) / 100f
         label.text = config.label
         label.setTextColor(config.textColor)
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize.toFloat())
-        styleHandles()
+        positionCornerHandle()
     }
 
     /**
@@ -175,16 +182,10 @@ class OverlayKeyView(
     }
 
     // --- Resize handle styling ---
-    // Compact double-headed arrows drawn centred in each handle. The handle is positioned so its
-    // centre sits on the body edge, so the arrow straddles the border to signal that the whole edge
-    // is draggable: left/right on the right edge (width), up/down on the bottom edge (height) and a
-    // diagonal in the corner (both). White stroke over a soft dark outline so it reads on any colour.
-    private fun styleHandles() {
-        rightHandle.background = DoubleArrowDrawable(DoubleArrowDrawable.Orientation.HORIZONTAL, density)
-        bottomHandle.background = DoubleArrowDrawable(DoubleArrowDrawable.Orientation.VERTICAL, density)
-        cornerHandle.background = DoubleArrowDrawable(DoubleArrowDrawable.Orientation.DIAGONAL, density)
-        positionCornerHandle()
-    }
+    // Compact double-headed arrows drawn centred in each handle (created once in init). The handle is
+    // positioned so its centre sits on the body edge, so the arrow straddles the border to signal that
+    // the whole edge is draggable: left/right on the right edge (width), up/down on the bottom edge
+    // (height) and a diagonal in the corner (both). White stroke over a soft dark outline.
 
     // The body has rounded corners, so its visible border at 45° is pulled inward from the square
     // bounding corner by radius*(1 - 1/√2). Nudge the corner handle in by the same amount so the
@@ -314,8 +315,8 @@ class OverlayKeyView(
                         longPressed -> Unit
                         !moved -> {
                             if (!editMode) {
-                                vibrate()
                                 listener?.onKeyPressed(config)
+                                vibrate()
                             }
                         }
                         editMode -> {
@@ -413,14 +414,16 @@ class OverlayKeyView(
         }
     }
 
-    private fun vibrate() {
-        val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-            vm?.defaultVibrator
+    private val vibrator: Vibrator? by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
         } else {
             @Suppress("DEPRECATION")
             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         }
+    }
+
+    private fun vibrate() {
         vibrator?.vibrate(VibrationEffect.createOneShot(20, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 }
