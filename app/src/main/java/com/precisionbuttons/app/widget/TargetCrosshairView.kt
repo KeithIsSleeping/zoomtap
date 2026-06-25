@@ -80,6 +80,28 @@ class TargetCrosshairView(
         style = Paint.Style.FILL
     }
 
+    /**
+     * The visible graphic's extents (positive px distances from the centre: left, top, right,
+     * bottom), accounting for style and the label pill below. Menus anchor to this so they sit flush
+     * against the crosshair instead of its large, mostly-empty 150dp window.
+     */
+    fun contentExtents(): RectF {
+        val graphic = when (style) {
+            TargetStyle.RING -> dp(26f) + ringPaint.strokeWidth / 2f
+            TargetStyle.DOT -> dp(4.5f) * 1.7f + dp(1.5f)
+            else -> dp(42f) + outlinePaint.strokeWidth / 2f
+        }
+        var side = graphic
+        var bottom = graphic
+        if (!mini && label.isNotBlank()) {
+            val tw = labelPaint.measureText(label)
+            side = maxOf(side, tw / 2f + dp(8f))
+            // Label pill sits at baseline = centre + tickOuter(42) + 16, extending padV(4) below it.
+            bottom = maxOf(bottom, dp(42f) + dp(16f) + dp(4f))
+        }
+        return RectF(side, graphic, side, bottom)
+    }
+
     override fun onDraw(canvas: Canvas) {
         val cx = width / 2f
         val cy = height / 2f

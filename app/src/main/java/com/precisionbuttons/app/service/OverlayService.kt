@@ -68,6 +68,25 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var lastAddMs = 0L
     private val handler = Handler(Looper.getMainLooper())
 
+    // Rotation can settle a frame or two after onConfigurationChanged, and some devices only fire a
+    // display change (not a config change) for a 180 flip. A DisplayListener re-lays-out the overlay
+    // the moment the rotation is actually applied, so keys/targets land on the right physical spot.
+    private val displayManager by lazy {
+        getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
+    }
+    private var lastRotation = -1
+    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != android.view.Display.DEFAULT_DISPLAY) return
+            val r = displayRotation()
+            if (r == lastRotation) return
+            lastRotation = r
+            handleDisplayChange()
+        }
+    }
+
     private var recordingKeyId: String? = null
     private var recordBar: View? = null
     private var captureLayer: View? = null
@@ -119,6 +138,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         isRunning = true
         instance = this
+        lastRotation = displayRotation()
+        displayManager.registerDisplayListener(displayListener, handler)
         startInForeground()
         addDismissScrim()
         reloadKeys()
@@ -166,19 +187,35 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // The screen dimensions change on rotation (e.g. games that force landscape). Re-clamp every
-        // overlay into the new bounds so keys saved in one orientation aren't left off-screen in
-        // another. The scrim post defers the second pass until the display metrics have settled.
+        handleDisplayChange()
+    }
+
+    /**
+     * Re-applies every overlay's geometry for the current rotation. Called from both
+     * [onConfigurationChanged] and the display listener (whichever fires first), and again on a short
+     * delay because the display metrics (size/rotation) can settle a frame or two after the callback
+     * — re-laying-out too early would place keys against stale dimensions and leave them displaced.
+     */
+    private fun handleDisplayChange() {
         relayoutWithinBounds()
-        dismissScrim?.post {
+        // A couple of deferred passes catch devices that report the rotation before the window
+        // metrics have fully updated, so the final positions are always against the settled display.
+        // Markers are rebuilt only on the deferred passes to avoid flicker against stale dimensions.
+        handler.postDelayed({
             relayoutWithinBounds()
             refreshTargetMarkers()
             refreshViewMarkers()
-        }
+        }, 120)
+        handler.postDelayed({
+            relayoutWithinBounds()
+            refreshTargetMarkers()
+            refreshViewMarkers()
+        }, 350)
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        runCatching { displayManager.unregisterDisplayListener(displayListener) }
         cleanupRecordViews()
         removeKeyMenu()
         removeCustomizePanel()
@@ -220,9 +257,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     // --- Rotation-independent coordinates -------------------------------------
-    // Key/target positions are stored in the device's natural (rotation-0) frame so a button maps to
-    // the same physical spot in any orientation. These translate a point between that natural frame
-    // and the current display's screen coordinates. Window sizes are not rotated.
+    // Key/target positions are stored in the device's natural (rotation-0) frame, which is glued to
+    // the hardware, so a button maps to the exact same physical spot on the glass in any orientation.
+    // These translate a point between that natural frame and the current display's screen coordinates
+    // for the live rotation. Window sizes are not rotated (a button keeps its pixel dimensions).
 
     private fun displayRotation(): Int {
         @Suppress("DEPRECATION")
@@ -1151,31 +1189,31 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 setColor(0xF21F1F24.toInt())
-                cornerRadius = dp(18).toFloat()
+                cornerRadius = dp(16).toFloat()
                 setStroke(dp(1), 0x33FFFFFF)
             }
             elevation = dp(10).toFloat()
-            setPadding(dp(6), dp(8), dp(6), dp(8))
+            setPadding(dp(5), dp(5), dp(5), dp(5))
         }
 
         val header = TextView(this).apply {
             text = config.label.ifBlank { "Button" }
             setTextColor(0xFFBBBBBB.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(typeface, Typeface.BOLD)
             isAllCaps = true
             letterSpacing = 0.06f
-            setPadding(dp(16), dp(4), dp(16), dp(8))
+            setPadding(dp(16), dp(6), dp(16), dp(8))
         }
         card.addView(header)
 
         fun item(glyph: String, text: String, destructive: Boolean, onClick: () -> Unit) {
             val row = TextView(this).apply {
-                this.text = "$glyph\u2002\u2002$text"
+                this.text = "$glyph\u2002$text"
                 setTextColor(if (destructive) 0xFFFF6B6B.toInt() else 0xFFFFFFFF.toInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(16), dp(13), dp(36), dp(13))
+                setPadding(dp(18), dp(13), dp(34), dp(13))
                 isClickable = true
                 background = rippleBackground()
                 setOnClickListener {
@@ -1194,7 +1232,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
         item("\u270E", "Customize", false) { showCustomizePanel(config) }
         item("\u29C9", "Duplicate", false) { duplicateKey(config) }
-        item("\u2316", if (config.targetX >= 0) "Move tap target" else "Set tap target", false) {
+        item("\u2316", if (config.targetX >= 0) "Move target" else "Set target", false) {
             startRecording(config.id)
         }
         item("\u2715", "Delete", true) { deleteKey(config) }
@@ -1205,6 +1243,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START }
@@ -1218,48 +1257,76 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
         keyMenu = card
         addCompositeScrim()
-        // Add invisible, then position + reveal in the post pass. On this device a window is raised
-        // to the top of its layer when updateViewLayout is called on it, so the updateViewLayout
-        // below both repositions the card and lifts it above the keys; hiding it until then avoids a
-        // visible flash where it first appears beneath its anchor key.
+        // Anchor to the visible button body, not the padded edit-mode window, so the menu sits flush.
+        val r = keyView.bodyScreenRect()
+        positionMenuOnLayout(card, lp) { cw, ch ->
+            placeMenuAvoiding(cw, ch,
+                anchorX = r.left, anchorY = r.top,
+                anchorW = r.width(), anchorH = r.height())
+        }
         card.alpha = 0f
         runCatching { wm.addView(card, lp) }
+    }
 
-        card.post {
-            val (sw, sh) = screenSize()
-            val klp = keyView.params
-            val kx = klp?.x ?: config.x
-            val ky = klp?.y ?: config.y
-            val kw = klp?.width ?: config.width
-            val kh = klp?.height ?: config.height
-            val gap = dp(8)
-            val cw = card.width
-            val ch = card.height
-            val maxX = max(dp(8), sw - cw - dp(8))
-            val maxY = max(dp(8), sh - ch - dp(8))
-
-            // Prefer placing the menu beside the button (right, else left) so it never overlaps it;
-            // fall back to below/above only if neither side has room. Align vertically with the
-            // button's top, clamped on screen.
-            val fitsRight = kx + kw + gap + cw <= sw - dp(8)
-            val fitsLeft = kx - gap - cw >= dp(8)
-            val x: Int
-            val y: Int
-            if (fitsRight || fitsLeft) {
-                x = if (fitsRight) kx + kw + gap else kx - gap - cw
-                y = ky.coerceIn(dp(8), maxY)
-            } else {
-                x = (kx + kw / 2 - cw / 2).coerceIn(dp(8), maxX)
-                y = if (ky + kh + gap + ch <= sh - dp(8)) ky + kh + gap
-                    else (ky - ch - gap).coerceIn(dp(8), maxY)
+    /**
+     * Keeps an alpha-0 popup [card] correctly positioned as its WRAP_CONTENT window settles: a
+     * global-layout listener recomputes [compute] (given the card's current width/height) whenever
+     * the height changes, so the final (taller) layout repositions it instead of leaving it placed
+     * from a stale, too-short first measurement. Reveals the card once positioned.
+     */
+    private fun positionMenuOnLayout(
+        card: View,
+        lp: WindowManager.LayoutParams,
+        compute: (cw: Int, ch: Int) -> Pair<Int, Int>
+    ) {
+        var lastH = -1
+        card.viewTreeObserver.addOnGlobalLayoutListener(object :
+            android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                if (!card.isAttachedToWindow) return
+                val h = card.height
+                if (h <= 0 || h == lastH) return
+                lastH = h
+                val (x, y) = compute(card.width, h)
+                lp.x = x
+                lp.y = y
+                runCatching { wm.updateViewLayout(card, lp) }
+                card.post { card.alpha = 1f }
             }
-            lp.x = x
-            lp.y = y
-            runCatching { wm.updateViewLayout(card, lp) }
-            // Reveal only after the z-raise has settled (next frame), so the card never appears
-            // visible-but-below a key for a frame (the alpha change applies before the reorder).
-            card.post { card.alpha = 1f }
-        }
+        })
+    }
+
+    /**
+     * Positions a popup card next to an anchor rectangle (a button or target, screen coords) without
+     * covering it, and clearly connected to it. Tries below, above, right, then left — each centred
+     * on the anchor and clamped onto screen — and uses the first that fits fully; if none fits, it
+     * uses whichever needs the least clamping. Centring on the anchor keeps it obvious which element
+     * the menu belongs to (overlapping a neighbouring button is preferable to drifting away).
+     */
+    private fun placeMenuAvoiding(
+        cw: Int, ch: Int, anchorX: Int, anchorY: Int, anchorW: Int, anchorH: Int
+    ): Pair<Int, Int> {
+        val (sw, sh) = screenSize()
+        val gap = 0
+        val m = (8 * resources.displayMetrics.density).toInt()
+        val maxX = max(m, sw - cw - m)
+        val maxY = max(m, sh - ch - m)
+        fun clampX(v: Int) = v.coerceIn(m, maxX)
+        fun clampY(v: Int) = v.coerceIn(m, maxY)
+        val acx = anchorX + anchorW / 2
+        val acy = anchorY + anchorH / 2
+
+        // Candidate placements, each centred on the anchor on its cross axis.
+        data class Cand(val x: Int, val y: Int, val fits: Boolean)
+        val below = Cand(clampX(acx - cw / 2), anchorY + anchorH + gap, anchorY + anchorH + gap + ch <= sh - m)
+        val above = Cand(clampX(acx - cw / 2), anchorY - gap - ch, anchorY - gap - ch >= m)
+        val right = Cand(anchorX + anchorW + gap, clampY(acy - ch / 2), anchorX + anchorW + gap + cw <= sw - m)
+        val left = Cand(anchorX - gap - cw, clampY(acy - ch / 2), anchorX - gap - cw >= m)
+
+        val ordered = listOf(below, above, right, left)
+        ordered.firstOrNull { it.fits }?.let { return it.x to it.y }
+        // Nothing fits fully: prefer above/below (kept horizontally centred on the anchor), clamped.
+        return clampX(acx - cw / 2) to clampY(if (acy > sh / 2) anchorY - gap - ch else anchorY + anchorH + gap)
     }
 
     /** Long-pressing a target enters edit mode (like a button) then opens the target action menu. */
@@ -1284,31 +1351,31 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 setColor(0xF21F1F24.toInt())
-                cornerRadius = dp(18).toFloat()
+                cornerRadius = dp(16).toFloat()
                 setStroke(dp(1), 0x33FFFFFF)
             }
             elevation = dp(10).toFloat()
-            setPadding(dp(6), dp(8), dp(6), dp(8))
+            setPadding(dp(5), dp(5), dp(5), dp(5))
         }
 
         val header = TextView(this).apply {
             text = "Target"
             setTextColor(0xFFBBBBBB.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(typeface, Typeface.BOLD)
             isAllCaps = true
             letterSpacing = 0.06f
-            setPadding(dp(16), dp(4), dp(16), dp(8))
+            setPadding(dp(16), dp(6), dp(16), dp(8))
         }
         card.addView(header)
 
         fun item(glyph: String, text: String, destructive: Boolean, onClick: () -> Unit) {
             val row = TextView(this).apply {
-                this.text = "$glyph\u2002\u2002$text"
+                this.text = "$glyph\u2002$text"
                 setTextColor(if (destructive) 0xFFFF6B6B.toInt() else 0xFFFFFFFF.toInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(16), dp(13), dp(36), dp(13))
+                setPadding(dp(18), dp(13), dp(34), dp(13))
                 isClickable = true
                 background = rippleBackground()
                 setOnClickListener {
@@ -1326,7 +1393,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         item("\u270E", "Customize", false) { showTargetCustomizePanel(config) }
-        item("\u2316", "Clear tap target", true) { clearTarget(config) }
+        item("\u2316", "Clear target", true) { clearTarget(config) }
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -1334,6 +1401,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START }
@@ -1345,24 +1413,25 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
         keyMenu = card
         addCompositeScrim()
+        val (sw, sh) = screenSize()
+        val live = keyViews.firstOrNull { it.config.id == config.id }?.config ?: config
+        val (anchorX, anchorY) = if (live.targetX >= 0 && live.targetY >= 0)
+            naturalToScreen(live.targetX, live.targetY) else (sw / 2 to sh / 2)
+        // Anchor to the visible crosshair bounds (not its large empty window) so the menu sits flush.
+        val markerView = targetMarkers.firstOrNull { it.config.id == config.id }?.view
+        val ext = markerView?.contentExtents()
+        positionMenuOnLayout(card, lp) { cw, ch ->
+            if (ext != null) {
+                placeMenuAvoiding(cw, ch,
+                    anchorX = (anchorX - ext.left).toInt(), anchorY = (anchorY - ext.top).toInt(),
+                    anchorW = (ext.left + ext.right).toInt(), anchorH = (ext.top + ext.bottom).toInt())
+            } else {
+                val r = (24 * resources.displayMetrics.density).toInt()
+                placeMenuAvoiding(cw, ch, anchorX - r, anchorY - r, r * 2, r * 2)
+            }
+        }
         card.alpha = 0f
         runCatching { wm.addView(card, lp) }
-
-        card.post {
-            val (sw, sh) = screenSize()
-            val live = keyViews.firstOrNull { it.config.id == config.id }?.config ?: config
-            val (anchorX, anchorY) = if (live.targetX >= 0 && live.targetY >= 0)
-                naturalToScreen(live.targetX, live.targetY) else (sw / 2 to sh / 2)
-            var x = anchorX - card.width / 2
-            var y = anchorY + dp(28)
-            if (y + card.height > sh - dp(8)) y = anchorY - card.height - dp(28)
-            x = x.coerceIn(dp(8), max(dp(8), sw - card.width - dp(8)))
-            y = y.coerceIn(dp(8), max(dp(8), sh - card.height - dp(8)))
-            lp.x = x
-            lp.y = y
-            runCatching { wm.updateViewLayout(card, lp) }
-            card.post { card.alpha = 1f }
-        }
     }
 
     /** Clears a key's recorded tap target so it taps where the button sits. */

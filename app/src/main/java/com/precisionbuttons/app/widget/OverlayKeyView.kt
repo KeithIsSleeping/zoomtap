@@ -120,6 +120,20 @@ class OverlayKeyView(
     /** Re-applies the window geometry from [config]; used after a display rotation. */
     fun reapplyGeometry() = applyWindowGeometry()
 
+    /**
+     * The visible button body's frame in screen coordinates. While editing, the window is grown by
+     * [edgePadPx] on every side (for the resize handles) and the body is inset by the same amount, so
+     * the window frame ([params]) is larger than the visible button. Menus anchor to this rect so they
+     * sit flush against the button body, not its padded window.
+     */
+    fun bodyScreenRect(): android.graphics.Rect {
+        val lp = params
+        val pad = if (editMode) edgePadPx else 0
+        val x = (lp?.x ?: 0) + pad
+        val y = (lp?.y ?: 0) + pad
+        return android.graphics.Rect(x, y, x + config.width, y + config.height)
+    }
+
     fun attach(windowManager: WindowManager, lp: WindowManager.LayoutParams) {
         wm = windowManager
         params = lp
