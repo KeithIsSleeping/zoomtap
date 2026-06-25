@@ -76,6 +76,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var editToolbar: View? = null
     private var keyMenu: View? = null
     private var customizePanel: View? = null
+    // A full-screen, barely-visible window placed above the keys but below an open popup. A
+    // translucent layer covering the whole screen forces the compositor to GPU-composite every key
+    // beneath it, preventing this device from promoting a recently touched key to a hardware overlay
+    // plane that would otherwise bleed on top of the popup for a few seconds.
+    private var compositeScrim: View? = null
 
     private class TargetMarker(
         val view: TargetCrosshairView,
@@ -169,6 +174,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         cleanupRecordViews()
         removeKeyMenu()
         removeCustomizePanel()
+        compositeScrim?.let { runCatching { wm.removeView(it) } }
+        compositeScrim = null
         removeTargetMarkers()
         removeViewMarkers()
         editToolbar?.let { runCatching { wm.removeView(it) } }
@@ -1070,6 +1077,36 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun removeKeyMenu() {
         keyMenu?.let { runCatching { wm.removeView(it) } }
         keyMenu = null
+        removeCompositeScrimIfIdle()
+    }
+
+    /**
+     * Adds the full-screen composition scrim above the current windows (so a subsequently added
+     * popup sits above it). No-op if already present. See [compositeScrim]. The tiny 1/255 black
+     * tint is imperceptible but makes it a real blending layer that forces GPU composition below.
+     */
+    private fun addCompositeScrim() {
+        if (compositeScrim != null) return
+        val scrim = View(this).apply { setBackgroundColor(0x01000000) }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        compositeScrim = scrim
+        runCatching { wm.addView(scrim, lp) }
+    }
+
+    /** Removes the composition scrim once no popup (menu or customize panel) needs it. */
+    private fun removeCompositeScrimIfIdle() {
+        if (keyMenu != null || customizePanel != null) return
+        compositeScrim?.let { runCatching { wm.removeView(it) } }
+        compositeScrim = null
     }
 
     /** Translucent ripple for menu rows / panel taps, clipped to a rounded rect. */
@@ -1164,6 +1201,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         keyMenu = card
+        addCompositeScrim()
         // Add invisible, then position + reveal in the post pass. On this device a window is raised
         // to the top of its layer when updateViewLayout is called on it, so the updateViewLayout
         // below both repositions the card and lifts it above the keys; hiding it until then avoids a
@@ -1186,7 +1224,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             lp.x = x
             lp.y = y
             runCatching { wm.updateViewLayout(card, lp) }
-            card.alpha = 1f
+            // Reveal only after the z-raise has settled (next frame), so the card never appears
+            // visible-but-below a key for a frame (the alpha change applies before the reorder).
+            card.post { card.alpha = 1f }
         }
     }
 
@@ -1272,6 +1312,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         keyMenu = card
+        addCompositeScrim()
         card.alpha = 0f
         runCatching { wm.addView(card, lp) }
 
@@ -1288,7 +1329,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             lp.x = x
             lp.y = y
             runCatching { wm.updateViewLayout(card, lp) }
-            card.alpha = 1f
+            card.post { card.alpha = 1f }
         }
     }
 
@@ -1346,6 +1387,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun removeCustomizePanel() {
         customizePanel?.let { runCatching { wm.removeView(it) } }
         customizePanel = null
+        removeCompositeScrimIfIdle()
     }
 
     /**
@@ -1547,6 +1589,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         customizePanel = container
+        addCompositeScrim()
         // Hidden until the post pass raises it above the keys (see showKeyMenu for why this device
         // needs an explicit updateViewLayout to lift a window), avoiding a flash beneath bottom keys.
         container.alpha = 0f
@@ -1566,7 +1609,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 binding.root.requestLayout()
             }
             runCatching { wm.updateViewLayout(container, lp) }
-            container.alpha = 1f
+            container.post { container.alpha = 1f }
         }
     }
 
@@ -1826,6 +1869,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         customizePanel = container
+        addCompositeScrim()
         container.alpha = 0f
         runCatching { wm.addView(container, lp) }
         container.post {
@@ -1841,7 +1885,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 scroll.requestLayout()
             }
             runCatching { wm.updateViewLayout(container, lp) }
-            container.alpha = 1f
+            container.post { container.alpha = 1f }
         }
     }
 
