@@ -1232,11 +1232,27 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             val ky = klp?.y ?: config.y
             val kw = klp?.width ?: config.width
             val kh = klp?.height ?: config.height
-            var x = kx + kw / 2 - card.width / 2
-            var y = ky + kh + dp(8)
-            if (y + card.height > sh - dp(8)) y = ky - card.height - dp(8)
-            x = x.coerceIn(dp(8), max(dp(8), sw - card.width - dp(8)))
-            y = y.coerceIn(dp(8), max(dp(8), sh - card.height - dp(8)))
+            val gap = dp(8)
+            val cw = card.width
+            val ch = card.height
+            val maxX = max(dp(8), sw - cw - dp(8))
+            val maxY = max(dp(8), sh - ch - dp(8))
+
+            // Prefer placing the menu beside the button (right, else left) so it never overlaps it;
+            // fall back to below/above only if neither side has room. Align vertically with the
+            // button's top, clamped on screen.
+            val fitsRight = kx + kw + gap + cw <= sw - dp(8)
+            val fitsLeft = kx - gap - cw >= dp(8)
+            val x: Int
+            val y: Int
+            if (fitsRight || fitsLeft) {
+                x = if (fitsRight) kx + kw + gap else kx - gap - cw
+                y = ky.coerceIn(dp(8), maxY)
+            } else {
+                x = (kx + kw / 2 - cw / 2).coerceIn(dp(8), maxX)
+                y = if (ky + kh + gap + ch <= sh - dp(8)) ky + kh + gap
+                    else (ky - ch - gap).coerceIn(dp(8), maxY)
+            }
             lp.x = x
             lp.y = y
             runCatching { wm.updateViewLayout(card, lp) }
