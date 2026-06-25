@@ -19,6 +19,8 @@ object KeyStore {
     private const val KEY_ACTIVE = "active_profile"
     private const val KEY_TOOLBAR_X = "toolbar_x"
     private const val KEY_TOOLBAR_Y = "toolbar_y"
+    private const val KEY_HUB_X = "hub_x"
+    private const val KEY_HUB_Y = "hub_y"
     private const val KEY_HAPTICS = "haptics_enabled"
 
     private fun prefs(context: Context) =
@@ -170,6 +172,18 @@ object KeyStore {
         val p = prefs(context)
         if (!p.contains(KEY_TOOLBAR_X)) return null
         return p.getInt(KEY_TOOLBAR_X, 0) to p.getInt(KEY_TOOLBAR_Y, 0)
+    }
+
+    /** Persists the last position the user dragged the floating control hub to. */
+    fun saveHubPosition(context: Context, x: Int, y: Int) {
+        prefs(context).edit().putInt(KEY_HUB_X, x).putInt(KEY_HUB_Y, y).apply()
+    }
+
+    /** Returns the saved control-hub position, or null if it has never been moved. */
+    fun loadHubPosition(context: Context): Pair<Int, Int>? {
+        val p = prefs(context)
+        if (!p.contains(KEY_HUB_X)) return null
+        return p.getInt(KEY_HUB_X, 0) to p.getInt(KEY_HUB_Y, 0)
     }
 
     // --- App settings ---------------------------------------------------------
