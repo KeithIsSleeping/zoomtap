@@ -22,6 +22,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
+import com.precisionbuttons.app.data.KeyStore
 import com.precisionbuttons.app.model.KeyConfig
 import kotlin.math.abs
 import kotlin.math.max
@@ -313,21 +314,30 @@ class OverlayKeyView(
                     clearLongPress()
                     when {
                         longPressed -> Unit
-                        !moved -> {
-                            if (!editMode) {
+                        editMode -> {
+                            if (moved) {
+                                // Convert the dragged window position (screen space) back into the
+                                // natural-frame top-left we persist.
+                                val cxs = lp.x + edgePadPx + config.width / 2
+                                val cys = lp.y + edgePadPx + config.height / 2
+                                val (ncx, ncy) = pointScreenToNatural(cxs, cys)
+                                config.x = ncx - config.width / 2
+                                config.y = ncy - config.height / 2
+                                listener?.onConfigChanged(this, config)
+                            }
+                        }
+                        else -> {
+                            // Normal mode: a release on the button is a tap even with a little finger
+                            // movement (a fast tap often drifts past touch-slop). Only a release that
+                            // has wandered well off the button — a deliberate swipe — is ignored, so
+                            // quick repeated/alternating taps are never dropped.
+                            val m = touchSlop * 2
+                            val inside = event.x >= -m && event.y >= -m &&
+                                event.x <= body.width + m && event.y <= body.height + m
+                            if (inside) {
                                 listener?.onKeyPressed(config)
                                 vibrate()
                             }
-                        }
-                        editMode -> {
-                            // Convert the dragged window position (screen space) back into the
-                            // natural-frame top-left we persist.
-                            val cxs = lp.x + edgePadPx + config.width / 2
-                            val cys = lp.y + edgePadPx + config.height / 2
-                            val (ncx, ncy) = pointScreenToNatural(cxs, cys)
-                            config.x = ncx - config.width / 2
-                            config.y = ncy - config.height / 2
-                            listener?.onConfigChanged(this, config)
                         }
                     }
                     longPressed = false
@@ -424,6 +434,7 @@ class OverlayKeyView(
     }
 
     private fun vibrate() {
+        if (!KeyStore.isHapticsEnabled(context)) return
         vibrator?.vibrate(VibrationEffect.createOneShot(20, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 }

@@ -5,6 +5,8 @@ import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.Intent
 import android.graphics.Path
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.accessibility.AccessibilityEvent
@@ -32,18 +34,66 @@ class KeyAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        tapQueue.clear()
+        dispatching = false
         if (instance === this) instance = null
         super.onDestroy()
     }
 
-    /** Dispatches a single tap at the given absolute screen coordinates. */
+    private val handler = Handler(Looper.getMainLooper())
+
+    // Only one accessibility gesture can be in flight at a time; a second dispatch while one is
+    // still running is rejected (or the prior one is cancelled), which silently dropped rapid taps
+    // — e.g. quickly alternating between two buttons. Taps are queued and dispatched one at a time,
+    // each fired the instant the previous gesture reports completion/cancellation, so none are lost.
+    private data class PendingTap(val x: Float, val y: Float, val durationMs: Long, val attempts: Int = 0)
+    private val tapQueue = ArrayDeque<PendingTap>()
+    private var dispatching = false
+    private var dispatchGen = 0
+
+    /** Enqueues a single tap at the given absolute screen coordinates. */
     fun tap(x: Float, y: Float, durationMs: Long = 40L): Boolean {
         if (x < 0 || y < 0) return false
-        val path = Path().apply { moveTo(x, y) }
+        tapQueue.addLast(PendingTap(x, y, durationMs))
+        // Cap the backlog so a burst of mashing can't pile up an unbounded queue of stale taps.
+        while (tapQueue.size > 8) tapQueue.removeFirst()
+        pumpTapQueue()
+        return true
+    }
+
+    private fun pumpTapQueue() {
+        if (dispatching) return
+        val tap = tapQueue.removeFirstOrNull() ?: return
+        dispatching = true
+        val gen = ++dispatchGen
+        val path = Path().apply { moveTo(tap.x, tap.y) }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, tap.durationMs))
             .build()
-        return runCatching { dispatchGesture(gesture, null, null) }.getOrDefault(false)
+        val callback = object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                if (dispatchGen == gen) { dispatching = false; pumpTapQueue() }
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                if (dispatchGen == gen) { dispatching = false; pumpTapQueue() }
+            }
+        }
+        val dispatched = runCatching { dispatchGesture(gesture, callback, handler) }.getOrDefault(false)
+        if (!dispatched) {
+            // The framework refused the dispatch (still busy); retry this tap shortly, up to a cap.
+            dispatching = false
+            if (tap.attempts < 5) {
+                tapQueue.addFirst(tap.copy(attempts = tap.attempts + 1))
+                handler.postDelayed({ pumpTapQueue() }, 16L)
+            }
+        } else {
+            // Watchdog: if the completion callback never arrives, don't let the queue stall forever.
+            handler.postDelayed({
+                if (dispatching && dispatchGen == gen) { dispatching = false; pumpTapQueue() }
+            }, tap.durationMs + 200L)
+        }
     }
 
     /** Collapses the notification shade (e.g. after a notification action runs). API 31+. */

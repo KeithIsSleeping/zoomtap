@@ -9,4 +9,8 @@
     <string name="action_open">Open</string>
     <string name="action_stop">Exit</string>
     <string name="accessibility_description">Lets Precision Buttons tap the screen for you. No taps happen unless you press a button.</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_feedback">FEEDBACK</string>
+    <string name="settings_haptics_title">Haptic feedback</string>
+    <string name="settings_haptics_summary">Vibrate when a button is tapped.</string>
 </resources>

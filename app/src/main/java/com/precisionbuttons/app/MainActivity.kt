@@ -64,6 +64,9 @@ class MainActivity : AppCompatActivity() {
         binding.serviceButton.setOnClickListener { toggleService() }
         binding.primaryButton.setOnClickListener { primaryAction() }
         binding.newProfileButton.setOnClickListener { newProfile() }
+        binding.settingsButton.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
 
         requestNotificationPermission()
     }

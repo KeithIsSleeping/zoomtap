@@ -428,7 +428,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             Toast.makeText(this, "Enable Precision Buttons accessibility in Settings", Toast.LENGTH_SHORT).show()
             return
         }
-        if (injecting) return
         val cx: Float
         val cy: Float
         if (config.targetX >= 0 && config.targetY >= 0) {
@@ -442,18 +441,22 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             cx = lp.x + lp.width / 2f
             cy = lp.y + lp.height / 2f
         }
-        injecting = true
-        val dimmed = suppressOcclusion(cx, cy)
-        if (dimmed.isEmpty()) {
+        val covering = windowsCovering(cx, cy)
+        if (covering.isEmpty()) {
             // Nothing of ours covers the tap point (the common case for a recorded target, whose
-            // live crosshair is non-touchable): dispatch immediately for minimum latency.
+            // live crosshair is non-touchable): dispatch immediately, with no occlusion dance and no
+            // serialization, so rapid taps (incl. alternating between buttons) all land.
             service.tap(cx, cy)
-            injecting = false
             return
         }
         // An opaque/touchable window of ours sits over the tap point (e.g. tapping the button's own
-        // location). It was just set to alpha 0 + non-touchable; wait one short beat for that window
-        // change to land before tapping, else the tapjacking guard drops or the window swallows it.
+        // location). Only this slow path needs serialization; skip if one is mid-cycle so the dim/
+        // restore of window state can't interleave. (The fast path above is never gated.)
+        if (injecting) return
+        injecting = true
+        val dimmed = dimWindows(covering)
+        // The windows were just set to alpha 0 + non-touchable; wait one short beat for that change
+        // to land before tapping, else the tapjacking guard drops it or the window swallows it.
         handler.postDelayed({
             service.tap(cx, cy)
             handler.postDelayed({
@@ -473,17 +476,26 @@ class OverlayService : Service(), OverlayKeyView.Listener {
      * non-touchable and display-only, so they pass a synthetic tap through untouched and are not
      * considered here — which is what lets a recorded-target tap dispatch with no delay.
      */
-    private fun suppressOcclusion(x: Float, y: Float): List<DimmedWindow> {
+    private fun windowsCovering(x: Float, y: Float): List<Pair<View, WindowManager.LayoutParams>> {
+        val covering = mutableListOf<Pair<View, WindowManager.LayoutParams>>()
+        keyViews.forEach { kv ->
+            val lp = kv.params ?: return@forEach
+            if (!kv.isAttachedToWindow) return@forEach
+            // Already alpha 0 + non-touchable contributes nothing, so it needn't be dimmed.
+            if (lp.alpha == 0f && lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0) return@forEach
+            if (windowContains(lp, x, y)) covering += kv as View to lp
+        }
+        return covering
+    }
+
+    private fun dimWindows(covering: List<Pair<View, WindowManager.LayoutParams>>): List<DimmedWindow> {
         val dimmed = mutableListOf<DimmedWindow>()
-        fun dim(view: View?, lp: WindowManager.LayoutParams?) {
-            if (view == null || lp == null || !view.isAttachedToWindow) return
-            if (lp.alpha == 0f && lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0) return
+        covering.forEach { (view, lp) ->
             dimmed += DimmedWindow(view, lp, lp.alpha, lp.flags)
             lp.alpha = 0f
             lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             runCatching { wm.updateViewLayout(view, lp) }
         }
-        keyViews.forEach { kv -> kv.params?.let { if (windowContains(it, x, y)) dim(kv, it) } }
         return dimmed
     }
 

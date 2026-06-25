@@ -19,6 +19,7 @@ object KeyStore {
     private const val KEY_ACTIVE = "active_profile"
     private const val KEY_TOOLBAR_X = "toolbar_x"
     private const val KEY_TOOLBAR_Y = "toolbar_y"
+    private const val KEY_HAPTICS = "haptics_enabled"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -164,11 +165,20 @@ object KeyStore {
     fun saveToolbarPosition(context: Context, x: Int, y: Int) {
         prefs(context).edit().putInt(KEY_TOOLBAR_X, x).putInt(KEY_TOOLBAR_Y, y).apply()
     }
-
     /** Returns the saved edit-toolbar position, or null if it has never been moved. */
     fun loadToolbarPosition(context: Context): Pair<Int, Int>? {
         val p = prefs(context)
         if (!p.contains(KEY_TOOLBAR_X)) return null
         return p.getInt(KEY_TOOLBAR_X, 0) to p.getInt(KEY_TOOLBAR_Y, 0)
+    }
+
+    // --- App settings ---------------------------------------------------------
+
+    /** Whether a button vibrates when tapped (default on). */
+    fun isHapticsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_HAPTICS, true)
+
+    fun setHapticsEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_HAPTICS, enabled).apply()
     }
 }
