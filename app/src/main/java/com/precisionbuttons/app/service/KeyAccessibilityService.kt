@@ -46,6 +46,13 @@ class KeyAccessibilityService : AccessibilityService() {
         return runCatching { dispatchGesture(gesture, null, null) }.getOrDefault(false)
     }
 
+    /** Collapses the notification shade (e.g. after a notification action runs). API 31+. */
+    fun collapseNotificationShade() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            runCatching { performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE) }
+        }
+    }
+
     companion object {
         @Volatile
         var instance: KeyAccessibilityService? = null

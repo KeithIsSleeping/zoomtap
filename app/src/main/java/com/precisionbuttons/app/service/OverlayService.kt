@@ -65,6 +65,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var dismissScrimParams: WindowManager.LayoutParams? = null
     private var editMode = false
     private var injecting = false
+    private var lastAddMs = 0L
     private val handler = Handler(Looper.getMainLooper())
 
     private var recordingKeyId: String? = null
@@ -145,8 +146,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             }
             ACTION_OPEN -> openApp()
             ACTION_ADD -> {
-                if (!editMode) setEditMode(true)
-                addKeyFromOverlay()
+                // Notification actions can occasionally double-deliver; debounce so one tap adds one
+                // key (otherwise two keys land stacked at the same spot).
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastAddMs > 700) {
+                    lastAddMs = now
+                    KeyAccessibilityService.instance?.collapseNotificationShade()
+                    if (!editMode) setEditMode(true)
+                    addKeyFromOverlay()
+                }
             }
             ACTION_STOP -> {
                 stopSelf()
@@ -1061,8 +1069,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val (sw, sh) = screenSize()
         val size = 160
         val existing = KeyStore.load(this)
-        // Place the new key at the centre of the screen, stored in natural-frame coords.
-        val (ncx, ncy) = screenToNatural(sw / 2, sh / 2)
+        val density = resources.displayMetrics.density
+        // Cascade each new key from screen centre so successive adds never stack invisibly.
+        val step = (28 * density).toInt()
+        val offset = (existing.size % 6) * step
+        val (ncx, ncy) = screenToNatural(sw / 2 + offset, sh / 2 + offset)
         val key = KeyConfig(
             label = KeyConfig.nextLabel(existing),
             x = ncx - size / 2,
