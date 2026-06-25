@@ -1020,7 +1020,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             setOnClickListener { setEditMode(false) }
             // MATCH_PARENT height, inset by the same ~6dp the Material buttons reserve top/bottom, so
             // the green fill lines up with the buttons' visible (inset) fill rather than towering over it.
-            layoutParams = LinearLayout.LayoutParams(dp(44), LinearLayout.LayoutParams.MATCH_PARENT).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(36), LinearLayout.LayoutParams.MATCH_PARENT).apply {
                 topMargin = dp(6)
                 bottomMargin = dp(6)
             }
