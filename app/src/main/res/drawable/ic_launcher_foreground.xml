@@ -3,7 +3,23 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- White rounded button, kept within the adaptive-icon safe zone -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M34,34h16v16h-16z M58,34h16v16h-16z M34,58h16v16h-16z M58,58h16v16h-16z" />
+        android:pathData="M42,30 L66,30 A12,12 0 0 1 78,42 L78,66 A12,12 0 0 1 66,78 L42,78 A12,12 0 0 1 30,66 L30,42 A12,12 0 0 1 42,30 Z" />
+    <!-- Precision crosshair, brand indigo -->
+    <path
+        android:strokeColor="#3F51B5"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M54,36 L54,72" />
+    <path
+        android:strokeColor="#3F51B5"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M36,54 L72,54" />
+    <!-- Amber pinpoint -->
+    <path
+        android:fillColor="#FFB300"
+        android:pathData="M48.5,54 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
 </vector>
