@@ -44,7 +44,6 @@ import com.precisionbuttons.app.R
 import com.precisionbuttons.app.data.KeyStore
 import com.precisionbuttons.app.databinding.DialogKeyEditorBinding
 import com.precisionbuttons.app.model.KeyConfig
-import com.precisionbuttons.app.widget.DragHandleView
 import com.precisionbuttons.app.widget.OverlayKeyView
 import com.precisionbuttons.app.widget.TargetCrosshairView
 import java.util.UUID
@@ -97,10 +96,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var buttonsHidden = false
     private var controlHub: View? = null
     private var controlHubParams: WindowManager.LayoutParams? = null
+    // The hub's centre, stored in the natural (rotation-0) frame so it stays on the same physical
+    // spot across orientation changes, just like the keys.
+    private var hubNaturalCx = 0
+    private var hubNaturalCy = 0
 
     private val targetMarkers = mutableListOf<TargetMarker>()
     private val viewMarkers = mutableListOf<ViewMarker>()
-    private var editToolbar: View? = null
     private var keyMenu: View? = null
     private var customizePanel: View? = null
     // A full-screen, barely-visible window placed above the keys but below an open popup. A
@@ -224,7 +226,19 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun applyDisplayChange() {
         relayoutWithinBounds()
         repositionViewMarkers()
+        repositionControlHub()
         if (editMode) refreshTargetMarkers()
+    }
+
+    /**
+     * Keeps the hub glued to the same physical spot across a rotation by re-deriving its screen
+     * position from the stored natural-frame centre (exactly like the keys), then clamping on screen.
+     */
+    private fun repositionControlHub() {
+        val hub = controlHub ?: return
+        val lp = controlHubParams ?: return
+        placeHubFromNatural()
+        if (hub.isAttachedToWindow) runCatching { wm.updateViewLayout(hub, lp) }
     }
 
     /** Moves each live-screen target crosshair to its target's new screen position, in place. */
@@ -250,8 +264,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         compositeScrim = null
         removeTargetMarkers()
         removeViewMarkers()
-        editToolbar?.let { runCatching { wm.removeView(it) } }
-        editToolbar = null
         removeControlHub()
         removeAllKeyViews()
         dismissScrim?.let { runCatching { wm.removeView(it) } }
@@ -651,6 +663,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // --- Edit mode ------------------------------------------------------------
 
     private fun setEditMode(enabled: Boolean) {
+        val wasEnabled = editMode
         editMode = enabled
         if (enabled && buttonsHidden) {
             // Editing implies the buttons are visible; re-add them (they were removed while hidden).
@@ -665,9 +678,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         updateDismissScrim()
         refreshTargetMarkers()
         refreshViewMarkers()
-        refreshEditToolbar()
         refreshControlHub()
         updateNotification()
+        if (enabled && !wasEnabled) {
+            Toast.makeText(
+                this,
+                "Editing \u2014 drag to move/resize. Tap the hub for options, or tap empty space when done.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     /**
@@ -689,7 +708,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         updateNotification()
     }
 
-    /** Tears the overlay down completely; invoked by the toolbar Exit button. */
+    /** Tears the overlay down completely; invoked by the hub menu's Close overlay action. */
     private fun exitOverlay() {
         stopSelf()
     }
@@ -949,25 +968,16 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         markerLongPressRunnable = null
     }
 
-    private fun refreshEditToolbar() {
-        if (editMode) {
-            if (editToolbar == null) addEditToolbar()
-        } else {
-            editToolbar?.let { runCatching { wm.removeView(it) } }
-            editToolbar = null
-        }
-    }
-
     // --- Floating control hub -------------------------------------------------
 
     /**
-     * Shows the always-available control hub whenever the overlay is live and not in a mode that
-     * already owns the screen (editing has its own toolbar; recording takes over full-screen). The
-     * hub is the single, discoverable on-screen entry point for showing/hiding buttons, editing,
-     * adding, opening the app and closing the overlay.
+     * Shows the always-available control hub whenever the overlay is live (normal, hidden or edit
+     * mode). It is the single, discoverable on-screen control: tap it for a menu to show/hide
+     * buttons, edit, add, open the app or close the overlay. It is only suppressed while recording a
+     * target, which takes over the full screen. Its appearance reflects the current mode.
      */
     private fun refreshControlHub() {
-        val shouldShow = isRunning && !editMode && recordingKeyId == null && captureLayer == null
+        val shouldShow = isRunning && recordingKeyId == null && captureLayer == null
         if (shouldShow) {
             if (controlHub == null) addControlHub() else updateHubAppearance()
         } else {
@@ -981,18 +991,27 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         controlHubParams = null
     }
 
-    /** Tints the hub's ring amber while the buttons are hidden, so its state reads at a glance. */
+    /**
+     * Reflects the current mode on the hub so its state reads at a glance: an amber ring while
+     * editing (with a pencil glyph) or while the buttons are hidden, and a neutral ring with the
+     * grid glyph in the normal state.
+     */
     private fun updateHubAppearance() {
-        val hub = controlHub ?: return
+        val hub = (controlHub as? ImageView) ?: return
         val density = resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
-        val hidden = buttonsHidden
+        val accent = editMode || buttonsHidden
         hub.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(0xCC1A1A1A.toInt())
-            setStroke(if (hidden) dp(2) else dp(1), if (hidden) 0xFFFFB300.toInt() else 0x55FFFFFF)
+            setStroke(if (accent) dp(2) else dp(1), if (accent) 0xFFFFB300.toInt() else 0x55FFFFFF)
         }
-        hub.contentDescription = if (hidden) "Precision Buttons \u2014 buttons hidden" else "Precision Buttons controls"
+        hub.setImageDrawable(getDrawable(if (editMode) R.drawable.ic_pencil else R.drawable.ic_hub))
+        hub.contentDescription = when {
+            editMode -> "Precision Buttons \u2014 editing"
+            buttonsHidden -> "Precision Buttons \u2014 buttons hidden"
+            else -> "Precision Buttons controls"
+        }
     }
 
     private fun addControlHub() {
@@ -1017,15 +1036,21 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START }
 
-        val (sw, sh) = screenSize()
+        // The hub centre is stored in the natural (rotation-0) frame, like the keys, so it stays on
+        // the same physical spot across orientation. Default: near the right edge, ~30% down.
         val saved = KeyStore.loadHubPosition(this)
         if (saved != null) {
-            lp.x = saved.first.coerceIn(0, max(0, sw - sizePx))
-            lp.y = saved.second.coerceIn(0, max(0, sh - sizePx))
+            hubNaturalCx = saved.first
+            hubNaturalCy = saved.second
         } else {
-            lp.x = sw - sizePx - dp(8)
-            lp.y = (sh * 0.30f).toInt()
+            val (nw, nh) = naturalDims()
+            hubNaturalCx = nw - sizePx / 2 - dp(8)
+            hubNaturalCy = (nh * 0.30f).toInt()
         }
+
+        controlHub = hub
+        controlHubParams = lp
+        placeHubFromNatural()
 
         var downX = 0f
         var downY = 0f
@@ -1054,11 +1079,14 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 MotionEvent.ACTION_UP -> {
                     if (dragging) {
                         val (w, h) = screenSize()
-                        // Snap to the nearest side edge and clamp vertically, then remember it.
-                        lp.x = if (lp.x + sizePx / 2 < w / 2) dp(8) else w - sizePx - dp(8)
-                        lp.y = lp.y.coerceIn(dp(8), max(dp(8), h - sizePx - dp(8)))
+                        lp.x = lp.x.coerceIn(0, max(0, w - sizePx))
+                        lp.y = lp.y.coerceIn(0, max(0, h - sizePx))
                         runCatching { wm.updateViewLayout(hub, lp) }
-                        KeyStore.saveHubPosition(this, lp.x, lp.y)
+                        // Convert the dragged screen centre back into the natural frame and remember it.
+                        val (ncx, ncy) = screenToNatural(lp.x + sizePx / 2, lp.y + sizePx / 2)
+                        hubNaturalCx = ncx
+                        hubNaturalCy = ncy
+                        KeyStore.saveHubPosition(this, ncx, ncy)
                     } else {
                         showHubMenu()
                     }
@@ -1068,10 +1096,18 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             }
         }
 
-        controlHub = hub
-        controlHubParams = lp
         updateHubAppearance()
         runCatching { wm.addView(hub, lp) }
+    }
+
+    /** Positions the hub window from its natural-frame centre, translated to the current rotation. */
+    private fun placeHubFromNatural() {
+        val lp = controlHubParams ?: return
+        val size = lp.width
+        val (sw, sh) = screenSize()
+        val (scx, scy) = naturalToScreen(hubNaturalCx, hubNaturalCy)
+        lp.x = (scx - size / 2).coerceIn(0, max(0, sw - size))
+        lp.y = (scy - size / 2).coerceIn(0, max(0, sh - size))
     }
 
     /** Compact controls menu opened by tapping the hub, anchored beside it. */
@@ -1094,8 +1130,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         val header = TextView(this).apply {
-            text = "Precision Buttons"
-            setTextColor(0xFFBBBBBB.toInt())
+            text = if (editMode) "Editing" else "Precision Buttons"
+            setTextColor(if (editMode) 0xFFFFB300.toInt() else 0xFFBBBBBB.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(typeface, Typeface.BOLD)
             isAllCaps = true
@@ -1127,18 +1163,25 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             )
         }
 
-        if (buttonsHidden) {
-            item("\u25CE", "Show buttons", false) { setButtonsHidden(false) }
+        if (editMode) {
+            item("\u2713", "Done editing", false) { setEditMode(false) }
+            item("\uFF0B", "Add button", false) { addKeyFromOverlay() }
+            item("\u2197\uFE0E", "Open app", false) { openApp() }
+            item("\u2715", "Close overlay", true) { exitOverlay() }
         } else {
-            item("\u2298", "Hide buttons", false) { setButtonsHidden(true) }
+            if (buttonsHidden) {
+                item("\u25CE", "Show buttons", false) { setButtonsHidden(false) }
+            } else {
+                item("\u2298", "Hide buttons", false) { setButtonsHidden(true) }
+            }
+            item("\u270E", "Edit buttons", false) { setEditMode(true) }
+            item("\uFF0B", "Add button", false) {
+                setEditMode(true)
+                addKeyFromOverlay()
+            }
+            item("\u2197\uFE0E", "Open app", false) { openApp() }
+            item("\u2715", "Close overlay", true) { exitOverlay() }
         }
-        item("\u270E", "Edit buttons", false) { setEditMode(true) }
-        item("\uFF0B", "Add button", false) {
-            setEditMode(true)
-            addKeyFromOverlay()
-        }
-        item("\u2197\uFE0E", "Open app", false) { openApp() }
-        item("\u2715", "Close overlay", true) { exitOverlay() }
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -1168,204 +1211,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
         card.alpha = 0f
         runCatching { wm.addView(card, lp) }
-    }
-
-    private fun addEditToolbar() {
-        val density = resources.displayMetrics.density
-        fun dp(v: Int) = (v * density).toInt()
-
-        // The whole toolbar lives in a vertical container: an "EDITING" status badge on top, with
-        // the controls row beneath it, so it's always obvious the overlay is in edit mode.
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            // One uniform panel: the EDITING header and the controls row share this single background.
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(14).toFloat()
-                setColor(0xEE1A1A1A.toInt())
-            }
-        }
-
-        val accent = 0xFFFFB300.toInt() // amber — signals "edit mode", distinct from the green Done
-        val badge = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(11), dp(6), dp(12), dp(6))
-        }
-        val dot = View(this).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent) }
-            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(7) }
-        }
-        val badgeText = TextView(this).apply {
-            text = "EDITING"
-            setTextColor(accent)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTypeface(typeface, Typeface.BOLD)
-            isAllCaps = true
-            letterSpacing = 0.14f
-            includeFontPadding = false
-        }
-        badge.addView(dot)
-        badge.addView(badgeText)
-        root.addView(badge, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
-
-        // Hairline separating the header from the controls, so they read as one panel (no gap).
-        val headerDivider = View(this).apply {
-            setBackgroundColor(0x22FFFFFF)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
-        }
-        root.addView(headerDivider)
-
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(6), dp(8), dp(6))
-        }
-
-        val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
-
-        val dragHandle = DragHandleView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                dp(38),
-                LinearLayout.LayoutParams.MATCH_PARENT
-            )
-        }
-        val divider = View(this).apply {
-            setBackgroundColor(0x55FFFFFF)
-            layoutParams = LinearLayout.LayoutParams(dp(1), LinearLayout.LayoutParams.MATCH_PARENT).apply {
-                topMargin = dp(2)
-                bottomMargin = dp(2)
-                marginEnd = dp(8)
-            }
-        }
-
-        var downX = 0f
-        var downY = 0f
-        var startX = 0
-        var startY = 0
-        var dragging = false
-        val slop = 8 * density
-        val dragListener = View.OnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = event.rawX; downY = event.rawY
-                    startX = lp.x; startY = lp.y; dragging = false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - downX
-                    val dy = event.rawY - downY
-                    if (abs(dx) > slop || abs(dy) > slop) dragging = true
-                    if (dragging) {
-                        lp.x = startX + dx.toInt()
-                        lp.y = startY + dy.toInt()
-                        runCatching { wm.updateViewLayout(root, lp) }
-                    }
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (dragging) {
-                        val (sw, sh) = screenSize()
-                        lp.x = lp.x.coerceIn(0, max(0, sw - root.width))
-                        lp.y = lp.y.coerceIn(0, max(0, sh - root.height))
-                        runCatching { wm.updateViewLayout(root, lp) }
-                        KeyStore.saveToolbarPosition(this, lp.x, lp.y)
-                    }
-                }
-            }
-            true
-        }
-        dragHandle.setOnTouchListener(dragListener)
-        // The EDITING header is also a drag surface, so the panel can be moved by its top bar.
-        badge.setOnTouchListener(dragListener)
-
-        fun toolbarButton(text: String, onClick: () -> Unit) = Button(this).apply {
-            this.text = text
-            isAllCaps = false
-            maxLines = 1
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = 0
-            minimumHeight = 0
-            textSize = 13f
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(6) }
-        }
-
-        bar.addView(dragHandle)
-        bar.addView(divider)
-        bar.addView(toolbarButton("Add") { addKeyFromOverlay() })
-        bar.addView(toolbarButton("Open") { openApp() })
-        bar.addView(toolbarButton("Close") { exitOverlay() })
-
-        // A green check in its own column on the right confirms the edits and returns to the normal
-        // (read-only) keys. Tapping empty space does the same, but this makes "I'm done" obvious.
-        val rightDivider = View(this).apply {
-            setBackgroundColor(0x55FFFFFF)
-            layoutParams = LinearLayout.LayoutParams(dp(1), LinearLayout.LayoutParams.MATCH_PARENT).apply {
-                topMargin = dp(2)
-                bottomMargin = dp(2)
-                marginStart = dp(2)
-                marginEnd = dp(8)
-            }
-        }
-        val doneCheck = ImageView(this).apply {
-            setImageDrawable(getDrawable(R.drawable.ic_check))
-            imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(0xFF4CAF50.toInt())
-                cornerRadius = dp(8).toFloat()
-            }
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            isClickable = true
-            contentDescription = "Done editing"
-            setOnClickListener { setEditMode(false) }
-            // MATCH_PARENT height, inset by the same ~6dp the Material buttons reserve top/bottom, so
-            // the green fill lines up with the buttons' visible (inset) fill rather than towering over it.
-            layoutParams = LinearLayout.LayoutParams(dp(36), LinearLayout.LayoutParams.MATCH_PARENT).apply {
-                topMargin = dp(6)
-                bottomMargin = dp(6)
-            }
-        }
-        bar.addView(rightDivider)
-        bar.addView(doneCheck)
-        root.addView(bar, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
-
-        val saved = KeyStore.loadToolbarPosition(this)
-        if (saved != null) {
-            lp.x = saved.first
-            lp.y = saved.second
-        } else {
-            lp.y = dp(40)
-        }
-
-        editToolbar = root
-        runCatching { wm.addView(root, lp) }
-
-        // The bar's width is only known after layout; center it (first run) and clamp into bounds.
-        root.post {
-            val (sw, sh) = screenSize()
-            if (saved == null) lp.x = max(0, (sw - root.width) / 2)
-            lp.x = lp.x.coerceIn(0, max(0, sw - root.width))
-            lp.y = lp.y.coerceIn(0, max(0, sh - root.height))
-            runCatching { wm.updateViewLayout(root, lp) }
-        }
     }
 
     private fun addKeyFromOverlay() {

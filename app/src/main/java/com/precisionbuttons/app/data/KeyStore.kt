@@ -17,8 +17,6 @@ object KeyStore {
     private const val KEY_LEGACY_LIST = "keys"
     private const val KEY_PROFILES = "profiles"
     private const val KEY_ACTIVE = "active_profile"
-    private const val KEY_TOOLBAR_X = "toolbar_x"
-    private const val KEY_TOOLBAR_Y = "toolbar_y"
     private const val KEY_HUB_X = "hub_x"
     private const val KEY_HUB_Y = "hub_y"
     private const val KEY_HAPTICS = "haptics_enabled"
@@ -163,23 +161,15 @@ object KeyStore {
 
     // --- Overlay chrome position memory ---------------------------------------
 
-    /** Persists the last position the user dragged the edit toolbar to. */
-    fun saveToolbarPosition(context: Context, x: Int, y: Int) {
-        prefs(context).edit().putInt(KEY_TOOLBAR_X, x).putInt(KEY_TOOLBAR_Y, y).apply()
-    }
-    /** Returns the saved edit-toolbar position, or null if it has never been moved. */
-    fun loadToolbarPosition(context: Context): Pair<Int, Int>? {
-        val p = prefs(context)
-        if (!p.contains(KEY_TOOLBAR_X)) return null
-        return p.getInt(KEY_TOOLBAR_X, 0) to p.getInt(KEY_TOOLBAR_Y, 0)
+    /**
+     * Persists the floating control hub's centre in the device's natural (rotation-0) frame, so the
+     * hub stays glued to the same physical spot across orientation changes — exactly like the keys.
+     */
+    fun saveHubPosition(context: Context, naturalCx: Int, naturalCy: Int) {
+        prefs(context).edit().putInt(KEY_HUB_X, naturalCx).putInt(KEY_HUB_Y, naturalCy).apply()
     }
 
-    /** Persists the last position the user dragged the floating control hub to. */
-    fun saveHubPosition(context: Context, x: Int, y: Int) {
-        prefs(context).edit().putInt(KEY_HUB_X, x).putInt(KEY_HUB_Y, y).apply()
-    }
-
-    /** Returns the saved control-hub position, or null if it has never been moved. */
+    /** Returns the saved hub centre in the natural frame, or null if it has never been moved. */
     fun loadHubPosition(context: Context): Pair<Int, Int>? {
         val p = prefs(context)
         if (!p.contains(KEY_HUB_X)) return null
