@@ -139,6 +139,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var markerStartY = 0
     private var markerMoved = false
     private var markerLongPressed = false
+    private var lockNotified = false
     private var markerLongPressRunnable: Runnable? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -934,6 +935,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                     markerStartX = chosen.lp.x; markerStartY = chosen.lp.y
                     markerMoved = false
                     markerLongPressed = false
+                    lockNotified = false
                     scheduleMarkerLongPress(chosen)
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -946,16 +948,20 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                             clearMarkerLongPress()
                         }
                         if (markerMoved && !markerLongPressed) {
-                            chosen.lp.x = markerStartX + dx.toInt()
-                            chosen.lp.y = markerStartY + dy.toInt()
-                            runCatching { wm.updateViewLayout(chosen.view, chosen.lp) }
+                            if (profileLocked) {
+                                if (!lockNotified) { lockNotified = true; onMoveBlockedWhileLocked() }
+                            } else {
+                                chosen.lp.x = markerStartX + dx.toInt()
+                                chosen.lp.y = markerStartY + dy.toInt()
+                                runCatching { wm.updateViewLayout(chosen.view, chosen.lp) }
+                            }
                         }
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     clearMarkerLongPress()
                     val chosen = activeMarker
-                    if (chosen != null && markerMoved && !markerLongPressed) {
+                    if (chosen != null && markerMoved && !markerLongPressed && !profileLocked) {
                         // Convert the dragged screen centre back into the natural frame for storage.
                         val (nx, ny) = screenToNatural(chosen.lp.x + chosen.size / 2, chosen.lp.y + chosen.size / 2)
                         chosen.config.targetX = nx
@@ -1187,8 +1193,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
         if (editMode) {
             item("\u2713", "Done editing", false) { setEditMode(false) }
-            if (profileLocked) item("\u26BF", "Unlock buttons", false) { setProfileLocked(false) }
-            else item("\u26BF", "Lock buttons", false) { setProfileLocked(true) }
+            if (profileLocked) item("\u26BF", "Unlock", false) { setProfileLocked(false) }
+            else item("\u26BF", "Lock", false) { setProfileLocked(true) }
             item("\uFF0B", "Add button", false) { addKeyFromOverlay() }
             item("\u2197\uFE0E", "Open app", false) { openApp() }
             item("\u2715", "Close overlay", true) { exitOverlay() }
@@ -1200,8 +1206,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             }
             item("\u270E", "Edit buttons", false) { setEditMode(true) }
             item("\u21C4", "Switch profile", false) { showProfileSwitcher() }
-            if (profileLocked) item("\u26BF", "Unlock buttons", false) { setProfileLocked(false) }
-            else item("\u26BF", "Lock buttons", false) { setProfileLocked(true) }
+            if (profileLocked) item("\u26BF", "Unlock", false) { setProfileLocked(false) }
+            else item("\u26BF", "Lock", false) { setProfileLocked(true) }
             item("\uFF0B", "Add button", false) {
                 setEditMode(true)
                 addKeyFromOverlay()
