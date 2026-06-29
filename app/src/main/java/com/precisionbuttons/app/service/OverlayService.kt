@@ -1191,29 +1191,42 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             )
         }
 
+        fun divider() {
+            // Subtle separator so related actions read as a group, without taking label space.
+            card.addView(View(this).apply {
+                setBackgroundColor(0x1AFFFFFF)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+                    .apply { topMargin = dp(5); bottomMargin = dp(5) }
+            })
+        }
+
         if (editMode) {
-            item("\u2713", "Done editing", false) { setEditMode(false) }
+            item("\u2713", "Done", false) { setEditMode(false) }
+            item("\uFF0B", "Add", false) { addKeyFromOverlay() }
             if (profileLocked) item("\u26BF", "Unlock", false) { setProfileLocked(false) }
             else item("\u26BF", "Lock", false) { setProfileLocked(true) }
-            item("\uFF0B", "Add button", false) { addKeyFromOverlay() }
+            divider()
             item("\u2197\uFE0E", "Open app", false) { openApp() }
-            item("\u2715", "Close overlay", true) { exitOverlay() }
+            item("\u2715", "Exit", true) { exitOverlay() }
         } else {
+            // Buttons: visibility + which set
             if (buttonsHidden) {
-                item("\u25CE", "Show buttons", false) { setButtonsHidden(false) }
+                item("\u25CE", "Show", false) { setButtonsHidden(false) }
             } else {
-                item("\u2298", "Hide buttons", false) { setButtonsHidden(true) }
+                item("\u2298", "Hide", false) { setButtonsHidden(true) }
             }
-            item("\u270E", "Edit buttons", false) { setEditMode(true) }
             item("\u21C4", "Switch profile", false) { showProfileSwitcher() }
-            if (profileLocked) item("\u26BF", "Unlock", false) { setProfileLocked(false) }
-            else item("\u26BF", "Lock", false) { setProfileLocked(true) }
-            item("\uFF0B", "Add button", false) {
+            divider()
+            item("\u270E", "Edit", false) { setEditMode(true) }
+            item("\uFF0B", "Add", false) {
                 setEditMode(true)
                 addKeyFromOverlay()
             }
+            if (profileLocked) item("\u26BF", "Unlock", false) { setProfileLocked(false) }
+            else item("\u26BF", "Lock", false) { setProfileLocked(true) }
+            divider()
             item("\u2197\uFE0E", "Open app", false) { openApp() }
-            item("\u2715", "Close overlay", true) { exitOverlay() }
+            item("\u2715", "Exit", true) { exitOverlay() }
         }
 
         val lp = WindowManager.LayoutParams(
@@ -1458,7 +1471,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
         item("\u270E", "Customize", false) { showCustomizePanel(config) }
         item("\u29C9", "Duplicate", false) { duplicateKey(config) }
-        item("\u2316", if (config.targetX >= 0) "Move target" else "Set target", false) {
+        item("\u2316", if (config.targetX >= 0) "Move target" else "Target", false) {
             startRecording(config.id)
         }
         item("\u2715", "Delete", true) { deleteKey(config) }
@@ -1628,7 +1641,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         item("\u270E", "Customize", false) { showTargetCustomizePanel(config) }
-        item("\u2316", "Clear target", true) { clearTarget(config) }
+        item("\u2316", "Clear", true) { clearTarget(config) }
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
