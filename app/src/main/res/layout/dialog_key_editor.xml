@@ -10,28 +10,6 @@
         android:padding="20dp">
 
         <TextView
-            android:id="@+id/tapHint"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="12sp"
-            android:alpha="0.7"
-            android:text="This button taps the screen where it sits. Record a target to make it tap a different spot." />
-
-        <TextView
-            android:id="@+id/targetStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="8dp"
-            android:textStyle="bold"
-            android:text="Tap target: not set" />
-
-        <Button
-            android:id="@+id/recordButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Record tap target" />
-
-        <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:paddingTop="12dp"

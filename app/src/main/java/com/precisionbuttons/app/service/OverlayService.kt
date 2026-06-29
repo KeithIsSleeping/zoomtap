@@ -1199,6 +1199,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 item("\u2298", "Hide buttons", false) { setButtonsHidden(true) }
             }
             item("\u270E", "Edit buttons", false) { setEditMode(true) }
+            item("\u21C4", "Switch profile", false) { showProfileSwitcher() }
             if (profileLocked) item("\u26BF", "Unlock buttons", false) { setProfileLocked(false) }
             else item("\u26BF", "Lock buttons", false) { setProfileLocked(true) }
             item("\uFF0B", "Add button", false) {
@@ -1237,6 +1238,89 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
         card.alpha = 0f
         runCatching { wm.addView(card, lp) }
+    }
+
+    /** Profile picker, opened from the hub menu, to switch the active button set without the app. */
+    private fun showProfileSwitcher() {
+        removeKeyMenu()
+        removeCustomizePanel()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0xF21F1F24.toInt())
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), 0x33FFFFFF)
+            }
+            elevation = dp(10).toFloat()
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+        }
+        val header = TextView(this).apply {
+            text = "Switch profile"
+            setTextColor(0xFFBBBBBB.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            isAllCaps = true
+            letterSpacing = 0.06f
+            setPadding(dp(16), dp(6), dp(16), dp(8))
+        }
+        card.addView(header)
+
+        val activeId = KeyStore.activeProfileId(this)
+        KeyStore.loadProfiles(this).forEach { profile ->
+            val active = profile.id == activeId
+            val row = TextView(this).apply {
+                text = (if (active) "\u2713\u2002" else "\u2002\u2002") + profile.name
+                setTextColor(if (active) 0xFF4CAF50.toInt() else 0xFFFFFFFF.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(18), dp(13), dp(34), dp(13))
+                isClickable = true
+                background = rippleBackground()
+                setOnClickListener {
+                    removeKeyMenu()
+                    if (!active) switchToProfile(profile.id)
+                }
+            }
+            card.addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        card.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_OUTSIDE) removeKeyMenu()
+            false
+        }
+        keyMenu = card
+        addCompositeScrim()
+        val hubLp = controlHubParams
+        val ax = hubLp?.x ?: 0; val ay = hubLp?.y ?: 0
+        val aw = hubLp?.width ?: dp(46); val ah = hubLp?.height ?: dp(46)
+        positionMenuOnLayout(card, lp) { cw, ch -> placeMenuAvoiding(cw, ch, ax, ay, aw, ah) }
+        card.alpha = 0f
+        runCatching { wm.addView(card, lp) }
+    }
+
+    /** Activates [profileId], reloading the overlay's keys to the new set. */
+    private fun switchToProfile(profileId: String) {
+        if (editMode) setEditMode(false)
+        KeyStore.setActiveProfile(this, profileId)
+        buttonsHidden = false
+        reloadKeys()
+        refreshViewMarkers()
+        Toast.makeText(this, "Switched to \u201C${KeyStore.activeProfile(this).name}\u201D", Toast.LENGTH_SHORT).show()
     }
 
     private fun addKeyFromOverlay() {
@@ -1700,8 +1784,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         header.addView(close)
         container.addView(header)
 
-        // A live sample button sits above the editor so changes are visible even when the real key
-        // is behind the panel or off elsewhere. It mirrors the draft and shrinks to fit the strip.
+        // A live sample button mirrors the draft; it lives at the TOP of the scrollable editor (not
+        // pinned), so the panel keeps full height for controls while the sample is still visible.
         val sample = TextView(this).apply {
             gravity = Gravity.CENTER
             includeFontPadding = false
@@ -1714,7 +1798,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 Gravity.CENTER
             ))
         }
-        container.addView(sampleArea)
 
         fun updateButtonSample() {
             val maxH = dp(88)
@@ -1737,6 +1820,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
         refreshSample = ::updateButtonSample
         updateButtonSample()
+        // Insert the sample at the top of the scroll content so it scrolls with the editor.
+        (binding.root.getChildAt(0) as? LinearLayout)?.addView(sampleArea, 0)
 
         // The editor content (a ScrollView) flexes to fill, so it scrolls if the panel is capped.
         container.addView(
@@ -1759,19 +1844,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         container.addView(footer)
 
         // --- Wire the editor controls to the draft + live preview ---
-        binding.tapHint.setTextColor(0xFF9A9AA0.toInt())
-        binding.targetStatus.setTextColor(0xFFE0E0E0.toInt())
-        binding.targetStatus.text = if (draft.targetX >= 0 && draft.targetY >= 0)
-            "Tap target set (${draft.targetX}, ${draft.targetY})"
-        else "Taps where the button sits"
-        binding.recordButton.text = if (draft.targetX >= 0) "Move tap target" else "Set tap target"
-        binding.recordButton.setOnClickListener {
-            draft.label = binding.labelInput.text.toString()
-            commitCustomize(draft)
-            removeCustomizePanel()
-            startRecording(draft.id)
-        }
-
         binding.labelInput.setText(draft.label)
         binding.labelInput.setTextColor(0xFFFFFFFF.toInt())
         binding.labelInput.addTextChangedListener(object : android.text.TextWatcher {
@@ -1848,7 +1920,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             val maxH = (sh * 0.72f).toInt()
             if (container.height > maxH) {
                 val svParams = binding.root.layoutParams
-                svParams.height = (maxH - header.height - footer.height - sampleArea.height)
+                svParams.height = (maxH - header.height - footer.height)
                     .coerceAtLeast(dp(120))
                 binding.root.layoutParams = svParams
                 lp.height = maxH
