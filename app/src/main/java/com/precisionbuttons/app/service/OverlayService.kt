@@ -94,6 +94,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // stays on screen), so the user can interact with what's underneath without tearing the overlay
     // down. Toggled from the hub menu.
     private var buttonsHidden = false
+    private var profileLocked = false
     private var controlHub: View? = null
     private var controlHubParams: WindowManager.LayoutParams? = null
     // The hub's centre, stored in the natural (rotation-0) frame so it stays on the same physical
@@ -277,6 +278,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     private fun reloadKeys() {
         injecting = false
+        profileLocked = KeyStore.isActiveLocked(this)
         removeAllKeyViews()
         KeyStore.load(this).filter { it.enabled }.forEach { addKeyView(it) }
         setEditMode(editMode)
@@ -358,6 +360,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         view.pointScreenToNatural = { xs, ys -> screenToNatural(xs, ys) }
         view.quarterTurned = { quarterTurned() }
         view.listener = this
+        view.locked = profileLocked
         view.editMode = editMode
         view.reapplyGeometry()
         runCatching { wm.addView(view, lp) }
@@ -431,6 +434,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     override fun onKeyLongPressed(view: OverlayKeyView, config: KeyConfig) {
         if (!editMode) setEditMode(true)
         showKeyMenu(view, config)
+    }
+
+    override fun onMoveBlockedWhileLocked() {
+        Toast.makeText(this, "Buttons locked \u2014 unlock from the hub menu to move them", Toast.LENGTH_SHORT).show()
     }
 
     /**
@@ -702,6 +709,18 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
         refreshControlHub()
         updateNotification()
+    }
+
+    /**
+     * Locks/unlocks the active profile: while locked, dragging or resizing a button does nothing and
+     * shows a brief toast, so a layout can't be nudged by accident. Persisted on the profile.
+     */
+    private fun setProfileLocked(locked: Boolean) {
+        profileLocked = locked
+        KeyStore.setActiveLocked(this, locked)
+        keyViews.forEach { it.locked = locked }
+        val msg = if (locked) "Buttons locked" else "Buttons unlocked"
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
     /** Tears the overlay down completely; invoked by the hub menu's Close overlay action. */
@@ -1163,6 +1182,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
         if (editMode) {
             item("\u2713", "Done editing", false) { setEditMode(false) }
+            if (profileLocked) item("\u26BF", "Unlock buttons", false) { setProfileLocked(false) }
+            else item("\u26BF", "Lock buttons", false) { setProfileLocked(true) }
             item("\uFF0B", "Add button", false) { addKeyFromOverlay() }
             item("\u2197\uFE0E", "Open app", false) { openApp() }
             item("\u2715", "Close overlay", true) { exitOverlay() }
@@ -1173,6 +1194,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 item("\u2298", "Hide buttons", false) { setButtonsHidden(true) }
             }
             item("\u270E", "Edit buttons", false) { setEditMode(true) }
+            if (profileLocked) item("\u26BF", "Unlock buttons", false) { setProfileLocked(false) }
+            else item("\u26BF", "Lock buttons", false) { setProfileLocked(true) }
             item("\uFF0B", "Add button", false) {
                 setEditMode(true)
                 addKeyFromOverlay()

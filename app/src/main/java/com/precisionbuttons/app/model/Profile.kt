@@ -12,11 +12,13 @@ import java.util.UUID
 data class Profile(
     val id: String = UUID.randomUUID().toString(),
     var name: String = "Profile",
+    var locked: Boolean = false,
     val keys: MutableList<KeyConfig> = mutableListOf()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("name", name)
+        put("locked", locked)
         put("keys", JSONArray().also { arr -> keys.forEach { arr.put(it.toJson()) } })
     }
 
@@ -24,6 +26,7 @@ data class Profile(
     fun duplicate(newName: String): Profile = Profile(
         id = UUID.randomUUID().toString(),
         name = newName,
+        locked = locked,
         keys = keys.map { it.copy(id = UUID.randomUUID().toString()) }.toMutableList()
     )
 
@@ -34,6 +37,7 @@ data class Profile(
             return Profile(
                 id = o.optString("id", UUID.randomUUID().toString()),
                 name = o.optString("name", "Profile"),
+                locked = o.optBoolean("locked", false),
                 keys = keys
             )
         }

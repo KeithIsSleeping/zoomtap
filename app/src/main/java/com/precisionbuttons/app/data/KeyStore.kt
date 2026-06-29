@@ -159,6 +159,17 @@ object KeyStore {
         save(context, list)
     }
 
+    /** Whether the active profile is locked (buttons can't be moved/resized). */
+    fun isActiveLocked(context: Context): Boolean = activeProfile(context).locked
+
+    /** Sets the active profile's locked state. */
+    fun setActiveLocked(context: Context, locked: Boolean) {
+        val profiles = loadProfiles(context)
+        val id = activeProfileId(context)
+        profiles.firstOrNull { it.id == id }?.let { it.locked = locked }
+        writeProfiles(context, profiles, id)
+    }
+
     // --- Overlay chrome position memory ---------------------------------------
 
     /**

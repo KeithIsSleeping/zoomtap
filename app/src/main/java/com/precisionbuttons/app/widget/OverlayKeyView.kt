@@ -44,14 +44,26 @@ class OverlayKeyView(
         fun onConfigChanged(view: OverlayKeyView, config: KeyConfig)
         fun onKeyPressed(config: KeyConfig)
         fun onKeyLongPressed(view: OverlayKeyView, config: KeyConfig)
+        fun onMoveBlockedWhileLocked()
     }
 
     var listener: Listener? = null
 
+    /** When true, the active profile is locked: dragging/resizing is blocked and notifies once. */
+    var locked: Boolean = false
+        set(value) {
+            field = value
+            // Hide resize handles while locked (they appear only in edit mode and when unlocked).
+            val v = if (editMode && !value) VISIBLE else GONE
+            cornerHandle.visibility = v
+            rightHandle.visibility = v
+            bottomHandle.visibility = v
+        }
+
     var editMode: Boolean = false
         set(value) {
             field = value
-            val v = if (value) VISIBLE else GONE
+            val v = if (value && !locked) VISIBLE else GONE
             cornerHandle.visibility = v
             rightHandle.visibility = v
             bottomHandle.visibility = v
@@ -290,6 +302,7 @@ class OverlayKeyView(
     private var startX = 0
     private var startY = 0
     private var moved = false
+    private var lockNotified = false
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
     private var longPressRunnable: Runnable? = null
     private var longPressed = false
@@ -305,6 +318,7 @@ class OverlayKeyView(
                     startY = lp.y
                     moved = false
                     longPressed = false
+                    lockNotified = false
                     scheduleLongPress()
                     true
                 }
@@ -316,9 +330,13 @@ class OverlayKeyView(
                         clearLongPress()
                     }
                     if (editMode && moved && !longPressed) {
-                        lp.x = startX + dx
-                        lp.y = startY + dy
-                        wm?.updateViewLayout(this, lp)
+                        if (locked) {
+                            if (!lockNotified) { lockNotified = true; listener?.onMoveBlockedWhileLocked() }
+                        } else {
+                            lp.x = startX + dx
+                            lp.y = startY + dy
+                            wm?.updateViewLayout(this, lp)
+                        }
                     }
                     true
                 }
@@ -327,7 +345,7 @@ class OverlayKeyView(
                     when {
                         longPressed -> Unit
                         editMode -> {
-                            if (moved) {
+                            if (moved && !locked) {
                                 // Convert the dragged window position (screen space) back into the
                                 // natural-frame top-left we persist. Account for the W/H swap at 90/270.
                                 val turned = quarterTurned()
@@ -408,6 +426,10 @@ class OverlayKeyView(
         handle.setOnTouchListener { _, event ->
             val lp = params ?: return@setOnTouchListener false
             if (!editMode) return@setOnTouchListener false
+            if (locked) {
+                if (event.action == MotionEvent.ACTION_DOWN) listener?.onMoveBlockedWhileLocked()
+                return@setOnTouchListener true
+            }
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     resizeDownX = event.rawX
