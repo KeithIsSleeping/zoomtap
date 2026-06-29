@@ -177,6 +177,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 setEditMode(true)
             }
             ACTION_OPEN -> openApp()
+            ACTION_HIDE -> {
+                KeyAccessibilityService.instance?.collapseNotificationShade()
+                if (editMode) setEditMode(false)
+                setButtonsHidden(!buttonsHidden)
+            }
             ACTION_ADD -> {
                 // Notification actions can occasionally double-deliver; debounce so one tap adds one
                 // key (otherwise two keys land stacked at the same spot).
@@ -2278,6 +2283,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val editLabel = if (editMode) R.string.action_done else R.string.action_edit
+        val hideLabel = if (buttonsHidden) R.string.action_show else R.string.action_hide
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(getString(R.string.notification_title))
@@ -2285,8 +2291,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             .setOngoing(true)
             .setContentIntent(openIntent)
             .addAction(0, getString(editLabel), action(ACTION_TOGGLE_EDIT, 1))
-            .addAction(0, getString(R.string.action_add), action(ACTION_ADD, 4))
-            .addAction(0, getString(R.string.action_open), action(ACTION_OPEN, 2))
+            .addAction(0, getString(hideLabel), action(ACTION_HIDE, 4))
             .addAction(0, getString(R.string.action_stop), action(ACTION_STOP, 3))
             .build()
     }
@@ -2356,6 +2361,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         const val ACTION_TOGGLE_EDIT = "com.precisionbuttons.app.TOGGLE_EDIT"
         const val ACTION_ENTER_EDIT = "com.precisionbuttons.app.ENTER_EDIT"
         const val ACTION_OPEN = "com.precisionbuttons.app.OPEN"
+        const val ACTION_HIDE = "com.precisionbuttons.app.HIDE"
         const val ACTION_ADD = "com.precisionbuttons.app.ADD"
         const val ACTION_STOP = "com.precisionbuttons.app.STOP"
 

@@ -7,7 +7,9 @@
     <string name="action_add">Add</string>
     <string name="action_done">Done</string>
     <string name="action_open">Open</string>
-    <string name="action_stop">Close</string>
+    <string name="action_hide">Hide</string>
+    <string name="action_show">Show</string>
+    <string name="action_stop">Exit</string>
     <string name="accessibility_description">Lets Precision Buttons tap the screen for you. No taps happen unless you press a button.</string>
     <string name="settings_title">Settings</string>
     <string name="settings_section_feedback">FEEDBACK</string>
