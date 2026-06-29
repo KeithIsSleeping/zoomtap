@@ -244,12 +244,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     /** Moves each live-screen target crosshair to its target's new screen position, in place. */
     private fun repositionViewMarkers() {
         if (viewMarkers.isEmpty()) return
-        val (sw, sh) = screenSize()
         viewMarkers.forEach { m ->
             val size = m.lp.width
             val (scx, scy) = naturalToScreen(m.config.targetX, m.config.targetY)
-            m.lp.x = (scx - size / 2).coerceIn(0, max(0, sw - size))
-            m.lp.y = (scy - size / 2).coerceIn(0, max(0, sh - size))
+            m.lp.x = scx - size / 2
+            m.lp.y = scy - size / 2
             if (m.view.isAttachedToWindow) runCatching { wm.updateViewLayout(m.view, m.lp) }
         }
     }
@@ -784,7 +783,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         removeViewMarkers()
         if (editMode) return
         val density = resources.displayMetrics.density
-        val (sw, sh) = screenSize()
         keyViews.forEach { kv ->
             val c = kv.config
             if (c.targetX < 0 || c.targetY < 0) return@forEach
@@ -810,8 +808,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 val (scx, scy) = naturalToScreen(c.targetX, c.targetY)
-                x = (scx - size / 2).coerceIn(0, max(0, sw - size))
-                y = (scy - size / 2).coerceIn(0, max(0, sh - size))
+                // Centre exactly on the target; do not clamp (window may run off-screen) so the
+                // crosshair sits on the same pixel as the 150dp edit marker — no jump on edit/run.
+                x = scx - size / 2
+                y = scy - size / 2
             }
             viewMarkers.add(ViewMarker(marker, lp, c))
             runCatching { wm.addView(marker, lp) }
@@ -873,7 +873,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             mini = false, style = drawStyle, scale = scale, opacityPct = drawOpacity
         )
 
-        val (sw, sh) = screenSize()
         // Targets are stored in the natural frame; translate to current screen coords for placement.
         // For an unset target, fall back to just below the (screen-space) key.
         val (centerX, centerY) = if (config.targetX >= 0 && config.targetY >= 0) {
@@ -893,8 +892,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (centerX - size / 2).coerceIn(0, max(0, sw - size))
-            y = (centerY - size / 2).coerceIn(0, max(0, sh - size))
+            // Centre exactly on the target; do not clamp (the larger edit window may run off-screen)
+            // so the crosshair sits on the same pixel as the run-mode marker — no jump on edit/run.
+            x = centerX - size / 2
+            y = centerY - size / 2
         }
 
         val slop = 8 * density
