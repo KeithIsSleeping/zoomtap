@@ -116,13 +116,18 @@ class OverlayKeyView(
     private fun applyWindowGeometry() {
         val lp = params ?: return
         val pad = if (editMode) edgePadPx else 0
-        lp.width = config.width + 2 * pad
-        lp.height = config.height + 2 * pad
+        // At 90/270 the button's width/height swap so it keeps the same physical shape (and so a
+        // stacked pair keeps the same gap) when the device is rotated a quarter turn.
+        val turned = quarterTurned()
+        val w = if (turned) config.height else config.width
+        val h = if (turned) config.width else config.height
+        lp.width = w + 2 * pad
+        lp.height = h + 2 * pad
         // Translate the key's natural-frame centre into screen space, then place the window so the
-        // body centre lands there (size is the same in either orientation).
+        // body centre lands there.
         val (scx, scy) = pointNaturalToScreen(config.x + config.width / 2, config.y + config.height / 2)
-        lp.x = scx - config.width / 2 - pad
-        lp.y = scy - config.height / 2 - pad
+        lp.x = scx - w / 2 - pad
+        lp.y = scy - h / 2 - pad
         if (isAttachedToWindow) runCatching { wm?.updateViewLayout(this, lp) }
     }
 
@@ -138,9 +143,12 @@ class OverlayKeyView(
     fun bodyScreenRect(): android.graphics.Rect {
         val lp = params
         val pad = if (editMode) edgePadPx else 0
+        val turned = quarterTurned()
+        val w = if (turned) config.height else config.width
+        val h = if (turned) config.width else config.height
         val x = (lp?.x ?: 0) + pad
         val y = (lp?.y ?: 0) + pad
-        return android.graphics.Rect(x, y, x + config.width, y + config.height)
+        return android.graphics.Rect(x, y, x + w, y + h)
     }
 
     fun attach(windowManager: WindowManager, lp: WindowManager.LayoutParams) {
@@ -151,9 +159,11 @@ class OverlayKeyView(
     // Positions in [config] (x/y) are stored in the device's natural (rotation-independent) frame.
     // These convert a point between that natural frame and the current display's screen coordinates,
     // so a key maps to the same physical spot in any orientation. Injected by the service (identity
-    // until set). Sizes (width/height) are not rotated, so they are used in screen space directly.
+    // until set). [quarterTurned] is true at 90/270 rotations, where the button's width/height swap
+    // so it keeps its physical shape and spacing (a portrait-stacked pair stays a pair when rotated).
     var pointNaturalToScreen: (Int, Int) -> Pair<Int, Int> = { x, y -> x to y }
     var pointScreenToNatural: (Int, Int) -> Pair<Int, Int> = { x, y -> x to y }
+    var quarterTurned: () -> Boolean = { false }
 
     fun applyConfig() {
         // Opacity is owned solely by [config.opacity] (applied as body.alpha below), so render the
@@ -317,9 +327,12 @@ class OverlayKeyView(
                         editMode -> {
                             if (moved) {
                                 // Convert the dragged window position (screen space) back into the
-                                // natural-frame top-left we persist.
-                                val cxs = lp.x + edgePadPx + config.width / 2
-                                val cys = lp.y + edgePadPx + config.height / 2
+                                // natural-frame top-left we persist. Account for the W/H swap at 90/270.
+                                val turned = quarterTurned()
+                                val sw = if (turned) config.height else config.width
+                                val sh = if (turned) config.width else config.height
+                                val cxs = lp.x + edgePadPx + sw / 2
+                                val cys = lp.y + edgePadPx + sh / 2
                                 val (ncx, ncy) = pointScreenToNatural(cxs, cys)
                                 config.x = ncx - config.width / 2
                                 config.y = ncy - config.height / 2

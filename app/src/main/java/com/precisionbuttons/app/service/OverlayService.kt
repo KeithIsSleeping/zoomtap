@@ -296,42 +296,33 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
     }
 
-    // --- Rotation-independent coordinates -------------------------------------
-    // Key/target positions are stored in the device's natural (rotation-0) frame, which is glued to
-    // the hardware, so a button maps to the exact same physical spot on the glass in any orientation.
-    // These translate a point between that natural frame and the current display's screen coordinates
-    // for the live rotation. Window sizes are not rotated (a button keeps its pixel dimensions).
+    // --- Rotation mapping -----------------------------------------------------
+    // 0 and 180 share the portrait frame (buttons stay in the same relative spot upside-down);
+    // 90/270 rotate physically so a portrait point maps to its rotated screen location. Sizes fixed.
 
     private fun displayRotation(): Int {
         @Suppress("DEPRECATION")
         return wm.defaultDisplay.rotation
     }
 
-    /** The display size in its natural (rotation-0) orientation. */
+    /** Portrait reference size (short edge x long edge). */
     private fun naturalDims(): Pair<Int, Int> {
         val (cw, ch) = screenSize()
-        return when (displayRotation()) {
-            Surface.ROTATION_90, Surface.ROTATION_270 -> ch to cw
-            else -> cw to ch
-        }
+        return minOf(cw, ch) to maxOf(cw, ch)
     }
 
     private fun naturalToScreen(xn: Int, yn: Int): Pair<Int, Int> {
         val (wn, hn) = naturalDims()
         return when (displayRotation()) {
-            Surface.ROTATION_90 -> yn to (wn - xn)
-            Surface.ROTATION_180 -> (wn - xn) to (hn - yn)
-            Surface.ROTATION_270 -> (hn - yn) to xn
+            Surface.ROTATION_90, Surface.ROTATION_270 -> yn to (wn - xn)
             else -> xn to yn
         }
     }
 
     private fun screenToNatural(xs: Int, ys: Int): Pair<Int, Int> {
-        val (wn, hn) = naturalDims()
+        val (wn, _) = naturalDims()
         return when (displayRotation()) {
-            Surface.ROTATION_90 -> (wn - ys) to xs
-            Surface.ROTATION_180 -> (wn - xs) to (hn - ys)
-            Surface.ROTATION_270 -> ys to (hn - xs)
+            Surface.ROTATION_90, Surface.ROTATION_270 -> (wn - ys) to xs
             else -> xs to ys
         }
     }
@@ -366,11 +357,17 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         view.attach(wm, lp)
         view.pointNaturalToScreen = { xn, yn -> naturalToScreen(xn, yn) }
         view.pointScreenToNatural = { xs, ys -> screenToNatural(xs, ys) }
+        view.quarterTurned = { quarterTurned() }
         view.listener = this
         view.editMode = editMode
+        view.reapplyGeometry()
         runCatching { wm.addView(view, lp) }
         keyViews.add(view)
     }
+
+    /** True at 90/270: a key's width/height swap so its shape and the gap between keys stay consistent. */
+    private fun quarterTurned(): Boolean =
+        displayRotation() == Surface.ROTATION_90 || displayRotation() == Surface.ROTATION_270
 
     private fun removeAllKeyViews() {
         keyViews.forEach { runCatching { wm.removeView(it) } }
