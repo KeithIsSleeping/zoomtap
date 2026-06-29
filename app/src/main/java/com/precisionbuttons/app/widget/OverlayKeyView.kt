@@ -55,10 +55,8 @@ class OverlayKeyView(
             cornerHandle.visibility = v
             rightHandle.visibility = v
             bottomHandle.visibility = v
-            val pad = if (value) edgePadPx else 0
-            (body.layoutParams as LayoutParams).setMargins(pad, pad, pad, pad)
-            body.requestLayout()
-            applyWindowGeometry()
+            // Window geometry and body margins are constant across modes (see applyWindowGeometry),
+            // so toggling edit only shows/hides handles — no resize/reposition, hence no jump.
             applyConfig()
         }
 
@@ -93,7 +91,11 @@ class OverlayKeyView(
         label.includeFontPadding = false
         body.background = bodyBg
         body.addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        // Body is always inset by edgePadPx so the window size is identical in run and edit mode
+        // (handles occupy the inset only while editing) — toggling never resizes/moves the window.
+        addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+            setMargins(edgePadPx, edgePadPx, edgePadPx, edgePadPx)
+        })
 
         addView(rightHandle, LayoutParams(handleCrossPx, handleLenPx, Gravity.END or Gravity.CENTER_VERTICAL))
         addView(bottomHandle, LayoutParams(handleLenPx, handleCrossPx, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
@@ -112,10 +114,10 @@ class OverlayKeyView(
         setupResizeHandles()
     }
 
-    /** Sizes/positions the overlay window: grown by [edgePadPx] all round while editing. */
+    /** Sizes/positions the overlay window: always grown by [edgePadPx] all round (constant size). */
     private fun applyWindowGeometry() {
         val lp = params ?: return
-        val pad = if (editMode) edgePadPx else 0
+        val pad = edgePadPx
         // At 90/270 the button's width/height swap so it keeps the same physical shape (and so a
         // stacked pair keeps the same gap) when the device is rotated a quarter turn.
         val turned = quarterTurned()
@@ -135,14 +137,14 @@ class OverlayKeyView(
     fun reapplyGeometry() = applyWindowGeometry()
 
     /**
-     * The visible button body's frame in screen coordinates. While editing, the window is grown by
-     * [edgePadPx] on every side (for the resize handles) and the body is inset by the same amount, so
-     * the window frame ([params]) is larger than the visible button. Menus anchor to this rect so they
-     * sit flush against the button body, not its padded window.
+     * The visible button body's frame in screen coordinates. The window is grown by [edgePadPx] on
+     * every side (for the resize handles) and the body is inset by the same amount, so the window
+     * frame ([params]) is larger than the visible button. Menus anchor to this rect so they sit flush
+     * against the button body, not its padded window.
      */
     fun bodyScreenRect(): android.graphics.Rect {
         val lp = params
-        val pad = if (editMode) edgePadPx else 0
+        val pad = edgePadPx
         val turned = quarterTurned()
         val w = if (turned) config.height else config.width
         val h = if (turned) config.width else config.height
