@@ -725,6 +725,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         profileLocked = locked
         KeyStore.setActiveLocked(this, locked)
         keyViews.forEach { it.locked = locked }
+        // Locking implies "I'm done arranging", so leave edit mode (which also hides resize handles).
+        if (locked && editMode) setEditMode(false)
         val msg = if (locked) "Buttons locked" else "Buttons unlocked"
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }

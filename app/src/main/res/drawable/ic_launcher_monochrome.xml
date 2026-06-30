@@ -4,22 +4,14 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <!-- Single-colour silhouette for themed icons; the system applies the tint. -->
-    <path
-        android:strokeColor="#000000"
-        android:strokeWidth="5"
-        android:fillColor="#00000000"
-        android:pathData="M42,30 L66,30 A12,12 0 0 1 78,42 L78,66 A12,12 0 0 1 66,78 L42,78 A12,12 0 0 1 30,66 L30,42 A12,12 0 0 1 42,30 Z" />
-    <path
-        android:strokeColor="#000000"
-        android:strokeWidth="6"
-        android:strokeLineCap="round"
-        android:pathData="M54,37 L54,71" />
-    <path
-        android:strokeColor="#000000"
-        android:strokeWidth="6"
-        android:strokeLineCap="round"
-        android:pathData="M37,54 L71,54" />
-    <path
-        android:fillColor="#000000"
-        android:pathData="M49,54 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 Z" />
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.82" android:scaleY="0.82">
+        <path android:pathData="M21,54 a33,33 0 1,0 66,0 a33,33 0 1,0 -66,0"
+            android:strokeColor="#000000" android:strokeWidth="3" />
+        <path android:pathData="M30,54 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
+            android:strokeColor="#000000" android:strokeWidth="2.5" />
+        <path android:pathData="M54,12 L54,22 M54,86 L54,96 M12,54 L22,54 M86,54 L96,54"
+            android:strokeColor="#000000" android:strokeWidth="3" android:strokeLineCap="round" />
+        <path android:pathData="M40,52 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0"
+            android:fillColor="#000000" />
+    </group>
 </vector>

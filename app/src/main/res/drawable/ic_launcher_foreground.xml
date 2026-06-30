@@ -3,23 +3,37 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- White rounded button, kept within the adaptive-icon safe zone -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M42,30 L66,30 A12,12 0 0 1 78,42 L78,66 A12,12 0 0 1 66,78 L42,78 A12,12 0 0 1 30,66 L30,42 A12,12 0 0 1 42,30 Z" />
-    <!-- Precision crosshair, brand indigo -->
-    <path
-        android:strokeColor="#3F51B5"
-        android:strokeWidth="6"
-        android:strokeLineCap="round"
-        android:pathData="M54,36 L54,72" />
-    <path
-        android:strokeColor="#3F51B5"
-        android:strokeWidth="6"
-        android:strokeLineCap="round"
-        android:pathData="M36,54 L72,54" />
-    <!-- Amber pinpoint -->
-    <path
-        android:fillColor="#FFB300"
-        android:pathData="M48.5,54 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+    <!-- Scaled to keep the crosshair ticks inside the adaptive-icon safe zone -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.82" android:scaleY="0.82">
+
+        <!-- Outer ring r=33: faint glow halo + bright stroke -->
+        <path android:pathData="M21,54 a33,33 0 1,0 66,0 a33,33 0 1,0 -66,0"
+            android:strokeColor="#00FFFF" android:strokeWidth="9" android:strokeAlpha="0.18" />
+        <path android:pathData="M21,54 a33,33 0 1,0 66,0 a33,33 0 1,0 -66,0"
+            android:strokeColor="#00FFFF" android:strokeWidth="5" android:strokeAlpha="0.35" />
+        <path android:pathData="M21,54 a33,33 0 1,0 66,0 a33,33 0 1,0 -66,0"
+            android:strokeColor="#00FFFF" android:strokeWidth="2.5" />
+
+        <!-- Inner ring r=24 -->
+        <path android:pathData="M30,54 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
+            android:strokeColor="#00FFFF" android:strokeWidth="6" android:strokeAlpha="0.18" />
+        <path android:pathData="M30,54 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
+            android:strokeColor="#00FFFF" android:strokeWidth="2" />
+
+        <!-- Crosshair ticks N/S/E/W: glow + bright -->
+        <path android:pathData="M54,12 L54,22 M54,86 L54,96 M12,54 L22,54 M86,54 L96,54"
+            android:strokeColor="#00FFFF" android:strokeWidth="8" android:strokeAlpha="0.20" android:strokeLineCap="round" />
+        <path android:pathData="M54,12 L54,22 M54,86 L54,96 M12,54 L22,54 M86,54 L96,54"
+            android:strokeColor="#00FFFF" android:strokeWidth="3" android:strokeLineCap="round" />
+
+        <!-- Joystick button: soft shadow, base, glossy top, highlight -->
+        <path android:pathData="M38,55 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0"
+            android:fillColor="#000000" android:fillAlpha="0.35" />
+        <path android:pathData="M38,52 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0"
+            android:fillColor="#FF0055" android:strokeColor="#FF4488" android:strokeWidth="2" />
+        <path android:pathData="M38,48 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0"
+            android:fillColor="#FF2266" />
+        <path android:pathData="M44,44 a5,4 0 1,0 10,0 a5,4 0 1,0 -10,0"
+            android:fillColor="#FFB3CC" android:fillAlpha="0.85" />
+    </group>
 </vector>
