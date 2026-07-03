@@ -2268,6 +2268,20 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         fun dp(v: Int) = (v * density).toInt()
         val draft = config.copy()
 
+        // Applies the draft to storage once (called on close); per-tick previews stay in memory only.
+        fun commitTargetDraft() {
+            val liveCfg = keyViews.firstOrNull { it.config.id == config.id }?.config
+            if (liveCfg != null) {
+                liveCfg.targetStyle = draft.targetStyle
+                liveCfg.targetSize = draft.targetSize
+                liveCfg.targetColor = draft.targetColor
+                liveCfg.targetOpacity = draft.targetOpacity
+                KeyStore.upsert(this, liveCfg)
+            } else {
+                KeyStore.upsert(this, draft)
+            }
+        }
+
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
@@ -2301,7 +2315,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             setPadding(dp(14), dp(8), dp(14), dp(8))
             isClickable = true
             background = rippleBackground()
-            setOnClickListener { removeCustomizePanel() }
+            setOnClickListener { commitTargetDraft(); removeCustomizePanel() }
         }
         header.addView(title)
         header.addView(close)
@@ -2349,22 +2363,22 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             }
         }
 
+        // Applies the draft to the live key in memory (drives the on-screen preview) but does NOT
+        // touch disk — persisting on every slider tick was writing the full profile JSON dozens of
+        // times per drag. commitTargetDraft() flushes to storage once when the panel closes.
         fun previewTarget() {
             updateTargetSample()
-            val liveCfg = keyViews.firstOrNull { it.config.id == config.id }?.config
-            if (liveCfg != null) {
-                liveCfg.targetStyle = draft.targetStyle
-                liveCfg.targetSize = draft.targetSize
-                liveCfg.targetColor = draft.targetColor
-                liveCfg.targetOpacity = draft.targetOpacity
-                KeyStore.upsert(this, liveCfg)
-            } else {
-                KeyStore.upsert(this, draft)
+            keyViews.firstOrNull { it.config.id == config.id }?.config?.apply {
+                targetStyle = draft.targetStyle
+                targetSize = draft.targetSize
+                targetColor = draft.targetColor
+                targetOpacity = draft.targetOpacity
             }
             refreshTargetMarkers()
             refreshViewMarkers()
             raiseCustomizePanel()
         }
+
 
         // --- Scrollable controls (so the panel never clips on short/landscape screens) ---
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -2465,7 +2479,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val done = Button(this).apply {
             text = "Done"
             isAllCaps = false
-            setOnClickListener { removeCustomizePanel() }
+            setOnClickListener { commitTargetDraft(); removeCustomizePanel() }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
@@ -2478,18 +2492,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
-            // Focusable (no FLAG_NOT_FOCUSABLE) so the label EditText can receive the soft keyboard;
-            // NOT_TOUCH_MODAL + WATCH_OUTSIDE_TOUCH still lets an outside tap dismiss the panel.
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.BOTTOM
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-        }
+        ).apply { gravity = Gravity.BOTTOM }
 
         container.setOnTouchListener { _, e ->
-            if (e.action == MotionEvent.ACTION_OUTSIDE) removeCustomizePanel()
+            if (e.action == MotionEvent.ACTION_OUTSIDE) { commitTargetDraft(); removeCustomizePanel() }
             false
         }
 
