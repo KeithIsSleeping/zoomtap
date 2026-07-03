@@ -113,15 +113,40 @@ class KeyAccessibilityService : AccessibilityService() {
 
         /** True if the user has enabled this accessibility service in system settings. */
         fun isEnabled(context: Context): Boolean {
-            val expected = "${context.packageName}/${KeyAccessibilityService::class.java.name}"
+            // 1) The strongest signal: the service is connected in THIS process/user right now.
+            if (instance != null) return true
+
+            val myPkg = context.packageName
+            val myClass = KeyAccessibilityService::class.java.name
+
+            // 2) Ask AccessibilityManager for the services enabled in the app's own user context.
+            //    This avoids parsing the raw settings string (fragile across users / name formats).
+            runCatching {
+                val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE)
+                        as? android.view.accessibility.AccessibilityManager
+                val list = am?.getEnabledAccessibilityServiceList(
+                    android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK
+                ).orEmpty()
+                for (info in list) {
+                    val si = info.resolveInfo?.serviceInfo ?: continue
+                    if (si.packageName == myPkg && si.name == myClass) return true
+                }
+            }
+
+            // 3) Last resort: parse the secure setting, tolerating short (relative) class forms.
+            val expectedFull = "$myPkg/$myClass"
+            val expectedShort = "$myPkg/${myClass.removePrefix(myPkg)}" // e.g. pkg/.service.Foo
             val enabled = Settings.Secure.getString(
                 context.contentResolver,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-            ) ?: return false
+            )
+            if (enabled.isNullOrEmpty()) return false
             val splitter = TextUtils.SimpleStringSplitter(':')
             splitter.setString(enabled)
             for (component in splitter) {
-                if (component.equals(expected, ignoreCase = true)) return true
+                if (component.equals(expectedFull, ignoreCase = true) ||
+                    component.equals(expectedShort, ignoreCase = true)
+                ) return true
             }
             return false
         }
