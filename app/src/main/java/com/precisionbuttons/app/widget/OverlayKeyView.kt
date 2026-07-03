@@ -102,6 +102,9 @@ class OverlayKeyView(
         label.gravity = Gravity.CENTER
         label.includeFontPadding = false
         body.background = bodyBg
+        // Reject touches that pass through another app's overlay sitting on top of this button, so
+        // a malicious window can't trick the user into dispatching an accessibility tap (tapjacking).
+        body.filterTouchesWhenObscured = true
         body.addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         // Body is always inset by edgePadPx so the window size is identical in run and edit mode
         // (handles occupy the inset only while editing) — toggling never resizes/moves the window.
@@ -309,6 +312,9 @@ class OverlayKeyView(
 
     private fun setupBodyTouch() {
         body.setOnTouchListener { _, event ->
+            // Ignore stray events after detach (e.g. profile switched mid-drag) so a released
+            // drag can't persist the old key's geometry into the newly-active profile.
+            if (!isAttachedToWindow) return@setOnTouchListener false
             val lp = params ?: return@setOnTouchListener false
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -395,7 +401,9 @@ class OverlayKeyView(
     private fun scheduleLongPress() {
         clearLongPress()
         val r = Runnable {
-            if (!moved) {
+            // Guard against firing after the view was detached (e.g. profile switch / rotation
+            // while the finger is still down), which would anchor a menu to a stale/zero position.
+            if (!moved && isAttachedToWindow) {
                 longPressed = true
                 vibrate()
                 listener?.onKeyLongPressed(this, config)
@@ -408,6 +416,11 @@ class OverlayKeyView(
     private fun clearLongPress() {
         longPressRunnable?.let { removeCallbacks(it) }
         longPressRunnable = null
+    }
+
+    override fun onDetachedFromWindow() {
+        clearLongPress()
+        super.onDetachedFromWindow()
     }
 
     // --- Resizing via edge/corner handles ---

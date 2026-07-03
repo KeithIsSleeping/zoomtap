@@ -108,6 +108,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var keyMenu: View? = null
     private var customizePanel: View? = null
     private var nameDialog: View? = null
+    private var confirmDialog: View? = null
     // A full-screen, barely-visible window placed above the keys but below an open popup. A
     // translucent layer covering the whole screen forces the compositor to GPU-composite every key
     // beneath it, preventing this device from promoting a recently touched key to a hardware overlay
@@ -269,6 +270,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         removeKeyMenu()
         removeCustomizePanel()
         removeNameDialog()
+        removeConfirmDialog()
         compositeScrim?.let { runCatching { wm.removeView(it) } }
         compositeScrim = null
         removeTargetMarkers()
@@ -359,7 +361,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.TOP or Gravity.LEFT
             val (scx, scy) = naturalToScreen(config.x + config.width / 2, config.y + config.height / 2)
             x = scx - config.width / 2
             y = scy - config.height / 2
@@ -607,7 +609,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         captureLayer = null
 
         val density = resources.displayMetrics.density
-        val layer = FrameLayout(this).apply { setBackgroundColor(0x66000000) }
+        val layer = FrameLayout(this).apply {
+            setBackgroundColor(0x66000000)
+            // Don't record a target coordinate through another app's overlay (tapjacking).
+            filterTouchesWhenObscured = true
+        }
         val hint = TextView(this).apply {
             text = "Tap the exact spot you want this button to tap"
             setTextColor(0xFFFFFFFF.toInt())
@@ -636,7 +642,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
+        ).apply { gravity = Gravity.TOP or Gravity.LEFT }
 
         captureLayer = layer
         runCatching { wm.addView(layer, lp) }
@@ -757,7 +763,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.TOP or Gravity.LEFT
             // The scrim renders nothing, so keep its window fully transparent. At any visible alpha
             // it would occlude injected taps everywhere and Android's tapjacking guard would drop
             // them before they reached the app below.
@@ -836,7 +842,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
             ).apply {
-                gravity = Gravity.TOP or Gravity.START
+                gravity = Gravity.TOP or Gravity.LEFT
                 val (scx, scy) = naturalToScreen(c.targetX, c.targetY)
                 // Centre exactly on the target; do not clamp (window may run off-screen) so the
                 // crosshair sits on the same pixel as the 150dp edit marker — no jump on edit/run.
@@ -921,7 +927,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.TOP or Gravity.LEFT
             // Centre exactly on the target; do not clamp (the larger edit window may run off-screen)
             // so the crosshair sits on the same pixel as the run-mode marker — no jump on edit/run.
             x = centerX - size / 2
@@ -1067,7 +1073,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
+        ).apply { gravity = Gravity.TOP or Gravity.LEFT }
 
         // The hub centre is stored in the natural (rotation-0) frame, like the keys, so it stays on
         // the same physical spot across orientation. Default: near the right edge, ~30% down.
@@ -1226,7 +1232,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             item("", "Lock", false, R.drawable.ic_locked) { setProfileLocked(true) }
             divider()
             item("\u2197\uFE0E", "Open app", false) { openApp() }
-            item("\u2715", "Exit", true) { exitOverlay() }
+            item("\u2715", "Exit", true) {
+                showConfirmDialog(
+                    "Stop Precision Buttons",
+                    "This hides all buttons and stops the overlay. Your profiles are kept.",
+                    "Stop"
+                ) { exitOverlay() }
+            }
         } else {
             // Buttons: visibility + which set
             if (buttonsHidden) {
@@ -1249,7 +1261,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             }
             divider()
             item("\u2197\uFE0E", "Open app", false) { openApp() }
-            item("\u2715", "Exit", true) { exitOverlay() }
+            item("\u2715", "Exit", true) {
+                showConfirmDialog(
+                    "Stop Precision Buttons",
+                    "This hides all buttons and stops the overlay. Your profiles are kept.",
+                    "Stop"
+                ) { exitOverlay() }
+            }
         }
 
         val lp = WindowManager.LayoutParams(
@@ -1261,7 +1279,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
+        ).apply { gravity = Gravity.TOP or Gravity.LEFT }
 
         card.setOnTouchListener { _, e ->
             if (e.action == MotionEvent.ACTION_OUTSIDE) removeKeyMenu()
@@ -1362,7 +1380,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
+        ).apply { gravity = Gravity.TOP or Gravity.LEFT }
         card.setOnTouchListener { _, e ->
             if (e.action == MotionEvent.ACTION_OUTSIDE) removeKeyMenu()
             false
@@ -1507,6 +1525,94 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
     }
 
+    private fun removeConfirmDialog() {
+        confirmDialog?.let { runCatching { wm.removeView(it) } }
+        confirmDialog = null
+    }
+
+    /** Focusable in-overlay confirm dialog for destructive actions (Delete / Clear / Exit). */
+    private fun showConfirmDialog(
+        title: String,
+        message: String,
+        confirmLabel: String,
+        onConfirm: () -> Unit
+    ) {
+        removeKeyMenu()
+        removeConfirmDialog()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusableInTouchMode = true
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0xF21F1F24.toInt())
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), 0x33FFFFFF)
+            }
+            elevation = dp(12).toFloat()
+            setPadding(dp(20), dp(18), dp(20), dp(12))
+        }
+        card.addView(TextView(this).apply {
+            text = title
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        card.addView(TextView(this).apply {
+            text = message
+            setTextColor(0xFFB0B0C0.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        }, LinearLayout.LayoutParams(dp(250), LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(10) })
+
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        fun textButton(label: String, color: Int, onClick: () -> Unit) = TextView(this).apply {
+            text = label
+            setTextColor(color)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTypeface(typeface, Typeface.BOLD)
+            isAllCaps = true
+            letterSpacing = 0.04f
+            isClickable = true
+            background = rippleBackground()
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setOnClickListener { onClick() }
+        }
+        buttons.addView(textButton("Cancel", 0xFFBBBBBB.toInt()) { removeConfirmDialog() })
+        buttons.addView(textButton(confirmLabel, 0xFFFF6B6B.toInt()) {
+            removeConfirmDialog()
+            onConfirm()
+        })
+        card.addView(buttons, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(8) })
+
+        card.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK &&
+                event.action == android.view.KeyEvent.ACTION_UP) {
+                removeConfirmDialog(); true
+            } else false
+        }
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_DIM_BEHIND,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+            dimAmount = 0.55f
+        }
+        confirmDialog = card
+        runCatching { wm.addView(card, lp) }
+    }
+
     private fun addKeyFromOverlay() {
         val (sw, sh) = screenSize()
         val size = 160
@@ -1555,7 +1661,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
+        ).apply { gravity = Gravity.TOP or Gravity.LEFT }
         compositeScrim = scrim
         runCatching { wm.addView(scrim, lp) }
     }
@@ -1639,7 +1745,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         item("\u2316", if (config.targetX >= 0) "Move target" else "Target", false) {
             startRecording(config.id)
         }
-        item("\u2715", "Delete", true) { deleteKey(config) }
+        item("\u2715", "Delete", true) {
+            showConfirmDialog(
+                "Delete button",
+                "Delete \u201C${config.label.ifBlank { "this button" }}\u201D and its tap target?",
+                "Delete"
+            ) { deleteKey(config) }
+        }
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -1650,7 +1762,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
+        ).apply { gravity = Gravity.TOP or Gravity.LEFT }
 
         card.setOnTouchListener { _, e ->
             if (e.action == MotionEvent.ACTION_OUTSIDE) {
@@ -1806,7 +1918,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         item("\u270E", "Customize", false) { showTargetCustomizePanel(config) }
-        item("\u2316", "Clear", true) { clearTarget(config) }
+        item("\u2316", "Clear", true) {
+            showConfirmDialog(
+                "Clear target",
+                "Remove this button's tap target? You can set a new one afterward.",
+                "Clear"
+            ) { clearTarget(config) }
+        }
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -1817,7 +1935,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
+        ).apply { gravity = Gravity.TOP or Gravity.LEFT }
 
         card.setOnTouchListener { _, e ->
             if (e.action == MotionEvent.ACTION_OUTSIDE) removeKeyMenu()
@@ -2360,10 +2478,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            // Focusable (no FLAG_NOT_FOCUSABLE) so the label EditText can receive the soft keyboard;
+            // NOT_TOUCH_MODAL + WATCH_OUTSIDE_TOUCH still lets an outside tap dismiss the panel.
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.BOTTOM }
+        ).apply {
+            gravity = Gravity.BOTTOM
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
 
         container.setOnTouchListener { _, e ->
             if (e.action == MotionEvent.ACTION_OUTSIDE) removeCustomizePanel()
@@ -2497,14 +2620,19 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     private fun startInForeground() {
         createChannel()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIF_ID,
-                buildNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIF_ID, buildNotification())
+        when {
+            // FOREGROUND_SERVICE_TYPE_SPECIAL_USE (and the "specialUse" manifest enum) only exist
+            // on API 34+. Passing that type bit on API 29-33 throws IllegalArgumentException.
+            Build.VERSION.SDK_INT >= 34 ->
+                startForeground(
+                    NOTIF_ID,
+                    buildNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                startForeground(NOTIF_ID, buildNotification(), 0)
+            else ->
+                startForeground(NOTIF_ID, buildNotification())
         }
     }
 
@@ -2541,7 +2669,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val editLabel = if (editMode) R.string.action_done else R.string.action_edit
         val hideLabel = if (buttonsHidden) R.string.action_show else R.string.action_hide
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(getString(R.string.notification_text))
             .setOngoing(true)

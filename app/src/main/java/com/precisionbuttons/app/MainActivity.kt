@@ -86,7 +86,9 @@ class MainActivity : AppCompatActivity() {
         val running = OverlayService.isRunning
 
         styleServiceButton(running)
-        binding.serviceButton.isEnabled = canOverlay
+        // Both permissions are required for taps to actually fire, so don't let the user start
+        // the overlay (and hit silent tap failures) until accessibility is also enabled.
+        binding.serviceButton.isEnabled = canOverlay && accEnabled
 
         adapter.submit(KeyStore.loadProfiles(this))
 
@@ -328,6 +330,12 @@ class MainActivity : AppCompatActivity() {
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             Uri.parse("package:$packageName")
         )
-        startActivity(intent)
+        runCatching { startActivity(intent) }.onFailure {
+            Toast.makeText(
+                this,
+                "Open Settings > Apps > Precision Buttons > Display over other apps",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 }
