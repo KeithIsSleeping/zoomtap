@@ -1,7 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Legacy brand (kept for any references) -->
     <color name="brand">#3F51B5</color>
     <color name="brand_dark">#303F9F</color>
     <color name="white">#FFFFFFFF</color>
     <color name="black">#FF000000</color>
+
+    <!-- Surfaces (deep near-black with a hint of purple) -->
+    <color name="pb_bg">#FF0D0D12</color>
+    <color name="pb_surface_low">#FF16161F</color>
+    <color name="pb_surface_container">#FF1C1C28</color>
+    <color name="pb_surface_high">#FF242433</color>
+    <color name="pb_surface_highest">#FF2C2C3D</color>
+
+    <!-- Primary: cyan (radar / crosshair) -->
+    <color name="pb_cyan">#FF00E5FF</color>
+    <color name="pb_cyan_dim">#FF00B8D4</color>
+    <color name="pb_on_cyan">#FF001F26</color>
+
+    <!-- Secondary: magenta (joystick) -->
+    <color name="pb_magenta">#FFFF2266</color>
+    <color name="pb_magenta_container">#FF3D0A1A</color>
+
+    <!-- Tertiary: amber (editing / setup) -->
+    <color name="pb_amber">#FFFFB300</color>
+    <color name="pb_amber_container">#FF2E2200</color>
+    <color name="pb_on_amber">#FF1A1000</color>
+
+    <!-- Semantic -->
+    <color name="pb_success">#FF4CAF50</color>
+    <color name="pb_success_dim">#FF1B3A1C</color>
+
+    <!-- Text / on-surface -->
+    <color name="pb_on_surface">#FFFAFAFA</color>
+    <color name="pb_on_surface_variant">#FFB0B0C0</color>
+
+    <!-- Outline -->
+    <color name="pb_outline">#FF3A3A4A</color>
+    <color name="pb_outline_variant">#FF2A2A38</color>
+
+    <!-- Decorative glows (never used for text) -->
+    <color name="pb_glow_cyan">#1F00E5FF</color>
 </resources>

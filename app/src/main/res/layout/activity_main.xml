@@ -5,75 +5,138 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
+    <!-- Header -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
-
-        <TextView
-            android:id="@+id/titleText"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/settingsButton"
-            style="@style/Widget.Material3.Button.IconButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:contentDescription="@string/settings_title"
-            app:icon="@drawable/ic_settings"
-            app:iconSize="24dp" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingTop="2dp"
-        android:paddingBottom="16dp">
+        android:paddingBottom="18dp">
 
-        <View
-            android:id="@+id/statusDot"
-            android:layout_width="9dp"
-            android:layout_height="9dp"
-            android:layout_marginEnd="8dp" />
-
-        <TextView
-            android:id="@+id/statusText"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_weight="1"
             android:layout_height="wrap_content"
-            android:textSize="14sp"
-            android:textColor="?android:attr/textColorSecondary"
-            android:text="" />
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/titleText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/app_name"
+                android:textColor="@color/pb_on_surface"
+                android:textSize="28sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.01" />
+
+            <TextView
+                android:id="@+id/subtitleText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingTop="2dp"
+                android:text="Floating tap profiles"
+                android:textColor="@color/pb_on_surface_variant"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/settingsButton"
+            style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            app:backgroundTint="@color/pb_surface_container"
+            app:icon="@drawable/ic_settings"
+            app:iconSize="22dp"
+            app:iconTint="@color/pb_on_surface_variant"
+            android:contentDescription="@string/settings_title" />
     </LinearLayout>
 
+    <!-- Hero: status + Start/Stop -->
     <com.google.android.material.card.MaterialCardView
-        android:id="@+id/setupCard"
+        android:id="@+id/heroCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="12dp"
-        app:cardCornerRadius="16dp"
+        app:cardBackgroundColor="@color/pb_surface_container"
+        app:cardCornerRadius="24dp"
         app:cardElevation="0dp"
         app:strokeWidth="1dp"
-        app:strokeColor="?attr/colorOutline">
+        app:strokeColor="@color/pb_outline_variant">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="18dp">
+
+            <!-- Status chip -->
+            <LinearLayout
+                android:id="@+id/statusChip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="14dp"
+                android:paddingTop="7dp"
+                android:paddingBottom="7dp"
+                android:layout_marginBottom="14dp">
+
+                <View
+                    android:id="@+id/statusDot"
+                    android:layout_width="9dp"
+                    android:layout_height="9dp"
+                    android:layout_marginEnd="8dp" />
+
+                <TextView
+                    android:id="@+id/statusText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.02"
+                    android:text="" />
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/serviceButton"
+                android:layout_width="match_parent"
+                android:layout_height="60dp"
+                app:cornerRadius="30dp"
+                app:iconGravity="textStart"
+                app:iconSize="22dp"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.02"
+                android:text="Start overlay" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- One-time permission setup -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/setupCard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        app:cardBackgroundColor="@color/pb_amber_container"
+        app:cardCornerRadius="20dp"
+        app:cardElevation="0dp"
+        app:strokeWidth="1dp"
+        app:strokeColor="@color/pb_amber">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="18dp">
 
             <TextView
                 android:id="@+id/setupTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Finish setup"
+                android:textColor="@color/pb_amber"
                 android:textStyle="bold"
                 android:textSize="16sp" />
 
@@ -83,13 +146,18 @@
                 android:layout_height="wrap_content"
                 android:paddingTop="10dp"
                 android:lineSpacingExtra="6dp"
+                android:textColor="@color/pb_on_surface"
                 android:text="" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/primaryButton"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_height="52dp"
+                android:layout_marginTop="14dp"
+                app:cornerRadius="16dp"
+                app:backgroundTint="@color/pb_amber"
+                android:textColor="@color/pb_on_amber"
+                android:textStyle="bold"
                 android:text="Enable accessibility service" />
 
             <TextView
@@ -98,53 +166,43 @@
                 android:layout_height="wrap_content"
                 android:paddingTop="10dp"
                 android:textSize="12sp"
-                android:alpha="0.7"
+                android:textColor="@color/pb_on_surface_variant"
                 android:visibility="gone"
                 android:text="" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/serviceButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        app:cornerRadius="14dp"
-        android:text="Start overlay" />
-
+    <!-- Profiles section header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingTop="20dp"
-        android:paddingBottom="2dp">
+        android:paddingTop="26dp"
+        android:paddingBottom="12dp">
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Profiles"
+            android:text="PROFILES"
             android:textStyle="bold"
-            android:textSize="18sp" />
+            android:textColor="@color/pb_on_surface_variant"
+            android:textSize="13sp"
+            android:letterSpacing="0.10" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/newProfileButton"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:cornerRadius="14dp"
+            android:layout_height="40dp"
+            app:cornerRadius="20dp"
+            app:backgroundTint="@color/pb_surface_high"
+            android:textColor="@color/pb_cyan"
+            app:iconTint="@color/pb_cyan"
             app:icon="@android:drawable/ic_input_add"
             android:text="New" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/profilesHint"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingBottom="10dp"
-        android:textSize="12sp"
-        android:alpha="0.7"
-        android:text="Tap a profile to make it active. Use the \u22EE menu to edit its buttons, rename, duplicate or delete." />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/profileList"

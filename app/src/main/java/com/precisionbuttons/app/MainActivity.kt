@@ -69,12 +69,19 @@ class MainActivity : AppCompatActivity() {
         refreshUi()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // The overlay can create/switch profiles while this screen is still visible beneath it;
+        // regaining window focus (e.g. after the overlay dialog closes) is our cue to re-read them.
+        if (hasFocus) refreshUi()
+    }
+
     private fun refreshUi() {
         val canOverlay = Settings.canDrawOverlays(this)
         val accEnabled = KeyAccessibilityService.isEnabled(this)
         val running = OverlayService.isRunning
 
-        binding.serviceButton.text = if (running) "Stop overlay" else "Start overlay"
+        styleServiceButton(running)
         binding.serviceButton.isEnabled = canOverlay
 
         adapter.submit(KeyStore.loadProfiles(this))
@@ -103,16 +110,44 @@ class MainActivity : AppCompatActivity() {
         val active = KeyStore.activeProfile(this)
         val count = active.keys.size
         val noun = if (count == 1) "button" else "buttons"
-        val (dotColor, status) = when {
-            allReady && running -> 0xFF4CAF50.toInt() to "${active.name} active \u2014 $count $noun"
-            allReady -> 0xFF4CAF50.toInt() to "Ready \u2014 tap Start overlay"
-            else -> 0xFFFF9800.toInt() to "Setup required"
+        val cyan = 0xFF00E5FF.toInt()
+        val green = 0xFF4CAF50.toInt()
+        val amber = 0xFFFFB300.toInt()
+        val (accent, status) = when {
+            allReady && running -> green to "${active.name} active \u2014 $count $noun"
+            allReady -> cyan to "Ready \u2014 tap Start overlay"
+            else -> amber to "Setup required"
         }
         binding.statusDot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(dotColor)
+            setColor(accent)
         }
+        binding.statusText.setTextColor(accent)
         binding.statusText.text = status
+        // Tinted pill behind the status chip (12% of the accent over the surface).
+        binding.statusChip.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 100f
+            setColor((accent and 0x00FFFFFF) or 0x22000000)
+        }
+    }
+
+    /** Start = cyan (calm/ready), Stop = magenta (active/attention). */
+    private fun styleServiceButton(running: Boolean) {
+        val btn = binding.serviceButton
+        if (running) {
+            btn.text = "Stop overlay"
+            btn.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFF2266.toInt())
+            btn.setTextColor(0xFFFFFFFF.toInt())
+            btn.setIconResource(R.drawable.ic_stop)
+            btn.iconTint = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
+        } else {
+            btn.text = "Start overlay"
+            btn.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF00E5FF.toInt())
+            btn.setTextColor(0xFF001F26.toInt())
+            btn.setIconResource(R.drawable.ic_target)
+            btn.iconTint = android.content.res.ColorStateList.valueOf(0xFF001F26.toInt())
+        }
     }
 
     private fun setPrimary(label: String, enabled: Boolean = true, action: () -> Unit) {

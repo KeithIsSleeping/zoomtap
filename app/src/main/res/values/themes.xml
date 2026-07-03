@@ -1,6 +1,37 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="Theme.PrecisionButtons" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/brand</item>
-        <item name="colorPrimaryDark">@color/brand_dark</item>
+    <style name="Theme.PrecisionButtons" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/pb_cyan</item>
+        <item name="colorOnPrimary">@color/pb_on_cyan</item>
+        <item name="colorPrimaryContainer">@color/pb_surface_high</item>
+        <item name="colorOnPrimaryContainer">@color/pb_cyan</item>
+
+        <item name="colorSecondary">@color/pb_magenta</item>
+        <item name="colorOnSecondary">@color/white</item>
+        <item name="colorSecondaryContainer">@color/pb_magenta_container</item>
+        <item name="colorOnSecondaryContainer">@color/pb_magenta</item>
+
+        <item name="colorTertiary">@color/pb_amber</item>
+        <item name="colorOnTertiary">@color/pb_on_amber</item>
+        <item name="colorTertiaryContainer">@color/pb_amber_container</item>
+        <item name="colorOnTertiaryContainer">@color/pb_amber</item>
+
+        <item name="android:colorBackground">@color/pb_bg</item>
+        <item name="colorSurface">@color/pb_bg</item>
+        <item name="colorSurfaceContainerLowest">@color/pb_bg</item>
+        <item name="colorSurfaceContainerLow">@color/pb_surface_low</item>
+        <item name="colorSurfaceContainer">@color/pb_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/pb_surface_high</item>
+        <item name="colorSurfaceContainerHighest">@color/pb_surface_highest</item>
+
+        <item name="colorOnSurface">@color/pb_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/pb_on_surface_variant</item>
+        <item name="android:textColorSecondary">@color/pb_on_surface_variant</item>
+
+        <item name="colorOutline">@color/pb_outline</item>
+        <item name="colorOutlineVariant">@color/pb_outline_variant</item>
+
+        <item name="android:statusBarColor">@color/pb_bg</item>
+        <item name="android:navigationBarColor">@color/pb_bg</item>
+        <item name="android:windowBackground">@drawable/bg_radar</item>
     </style>
 </resources>
