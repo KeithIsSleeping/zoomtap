@@ -1,0 +1,31 @@
+name: Feature request / feedback
+description: Suggest an idea or share feedback for Precision Buttons
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing your idea! Every suggestion is appreciated.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see?
+      description: Describe the feature or change you'd like.
+      placeholder: It would be great if a button could send a double-tap ...
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does it solve?
+      description: What are you trying to do that's hard or impossible today?
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Mockups, examples, or other context.
+    validations:
+      required: false
