@@ -44,6 +44,7 @@ import com.precisionbuttons.app.R
 import com.precisionbuttons.app.data.KeyStore
 import com.precisionbuttons.app.databinding.DialogKeyEditorBinding
 import com.precisionbuttons.app.model.KeyConfig
+import com.precisionbuttons.app.model.Profile
 import com.precisionbuttons.app.widget.OverlayKeyView
 import com.precisionbuttons.app.widget.TargetCrosshairView
 import java.util.UUID
@@ -106,6 +107,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private val viewMarkers = mutableListOf<ViewMarker>()
     private var keyMenu: View? = null
     private var customizePanel: View? = null
+    private var nameDialog: View? = null
     // A full-screen, barely-visible window placed above the keys but below an open popup. A
     // translucent layer covering the whole screen forces the compositor to GPU-composite every key
     // beneath it, preventing this device from promoting a recently touched key to a hardware overlay
@@ -266,6 +268,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         cleanupRecordViews()
         removeKeyMenu()
         removeCustomizePanel()
+        removeNameDialog()
         compositeScrim?.let { runCatching { wm.removeView(it) } }
         compositeScrim = null
         removeTargetMarkers()
@@ -369,6 +372,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         view.locked = profileLocked
         view.editMode = editMode
         view.reapplyGeometry()
+        android.util.Log.d("PBpos", "add key='${config.label}' cfg=(${config.x},${config.y}) ${config.width}x${config.height} rot=${displayRotation()} screen=${screenSize()} -> win=(${lp.x},${lp.y}) ${lp.width}x${lp.height}")
         runCatching { wm.addView(view, lp) }
         keyViews.add(view)
     }
@@ -707,6 +711,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         if (buttonsHidden == hidden || editMode) return
         buttonsHidden = hidden
         if (hidden) {
+            keyViews.forEach { kv -> kv.params?.let { android.util.Log.d("PBpos", "hide key='${kv.config.label}' win=(${it.x},${it.y}) rot=${displayRotation()} screen=${screenSize()}") } }
             removeAllKeyViews()
             removeViewMarkers()
         } else {
@@ -1159,26 +1164,40 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             setPadding(dp(5), dp(5), dp(5), dp(5))
         }
 
+        val activeName = KeyStore.activeProfile(this).name
         val header = TextView(this).apply {
-            text = if (editMode) "Editing" else "Precision Buttons"
-            setTextColor(if (editMode) 0xFFFFB300.toInt() else 0xFFBBBBBB.toInt())
+            text = if (editMode) "Editing \u00B7 $activeName" else activeName
+            setTextColor(if (editMode) 0xFFFFB300.toInt() else 0xFF00E5FF.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(typeface, Typeface.BOLD)
             isAllCaps = true
             letterSpacing = 0.06f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(16), dp(6), dp(16), dp(8))
         }
         card.addView(header)
 
-        fun item(glyph: String, text: String, destructive: Boolean, onClick: () -> Unit) {
+        fun item(glyph: String, text: String, destructive: Boolean, iconRes: Int? = null, onClick: () -> Unit) {
             val row = TextView(this).apply {
-                this.text = "$glyph\u2002$text"
-                setTextColor(if (destructive) 0xFFFF6B6B.toInt() else 0xFFFFFFFF.toInt())
+                val tint = if (destructive) 0xFFFF6B6B.toInt() else 0xFFFFFFFF.toInt()
+                this.text = if (iconRes != null) text else "$glyph\u2002$text"
+                setTextColor(tint)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(18), dp(13), dp(34), dp(13))
                 isClickable = true
                 background = rippleBackground()
+                if (iconRes != null) {
+                    // A real vector icon (no emoji) rendered inline, sized to match the glyph rows.
+                    val d = androidx.core.content.ContextCompat.getDrawable(this@OverlayService, iconRes)
+                        ?.mutate()
+                    val s = (textSize * 1.05f).toInt()
+                    d?.setBounds(0, 0, s, s)
+                    d?.setTint(tint)
+                    setCompoundDrawables(d, null, null, null)
+                    compoundDrawablePadding = dp(9)
+                }
                 setOnClickListener {
                     removeKeyMenu()
                     onClick()
@@ -1205,8 +1224,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         if (editMode) {
             item("\u2713", "Done", false) { setEditMode(false) }
             item("\uFF0B", "Add", false) { addKeyFromOverlay() }
-            if (profileLocked) item("\u26BF", "Unlock", false) { setProfileLocked(false) }
-            else item("\u26BF", "Lock", false) { setProfileLocked(true) }
+            if (profileLocked) item("", "Unlock", false, R.drawable.ic_unlocked) { setProfileLocked(false) }
+            else item("", "Lock", false, R.drawable.ic_locked) { setProfileLocked(true) }
             divider()
             item("\u2197\uFE0E", "Open app", false) { openApp() }
             item("\u2715", "Exit", true) { exitOverlay() }
@@ -1224,8 +1243,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 setEditMode(true)
                 addKeyFromOverlay()
             }
-            if (profileLocked) item("\u26BF", "Unlock", false) { setProfileLocked(false) }
-            else item("\u26BF", "Lock", false) { setProfileLocked(true) }
+            if (profileLocked) item("", "Unlock", false, R.drawable.ic_unlocked) { setProfileLocked(false) }
+            else item("", "Lock", false, R.drawable.ic_locked) { setProfileLocked(true) }
             divider()
             item("\u2197\uFE0E", "Open app", false) { openApp() }
             item("\u2715", "Exit", true) { exitOverlay() }
@@ -1310,6 +1329,28 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
+        // Separator + create-new action so a fresh profile can be made without opening the app.
+        card.addView(View(this).apply {
+            setBackgroundColor(0x1AFFFFFF)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+                .apply { topMargin = dp(5); bottomMargin = dp(5) }
+        })
+        val newRow = TextView(this).apply {
+            text = "\uFF0B\u2002New profile"
+            setTextColor(0xFF00E5FF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(13), dp(34), dp(13))
+            isClickable = true
+            background = rippleBackground()
+            setOnClickListener {
+                removeKeyMenu()
+                promptNewProfileName()
+            }
+        }
+        card.addView(newRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -1342,6 +1383,126 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         reloadKeys()
         refreshViewMarkers()
         Toast.makeText(this, "Switched to \u201C${KeyStore.activeProfile(this).name}\u201D", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun removeNameDialog() {
+        nameDialog?.let { runCatching { wm.removeView(it) } }
+        nameDialog = null
+    }
+
+    /** Focusable in-overlay prompt to name and create a new profile, then activate it. */
+    private fun promptNewProfileName() {
+        removeNameDialog()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        val suggested = Profile.nextName(KeyStore.loadProfiles(this))
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusableInTouchMode = true
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0xF21F1F24.toInt())
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), 0x33FFFFFF)
+            }
+            elevation = dp(12).toFloat()
+            setPadding(dp(20), dp(18), dp(20), dp(12))
+        }
+
+        card.addView(TextView(this).apply {
+            text = "New profile"
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTypeface(typeface, Typeface.BOLD)
+        })
+
+        val input = EditText(this).apply {
+            setText(suggested)
+            setSelection(text.length)
+            setSingleLine()
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF888888.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0xFF2C2C3D.toInt())
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), 0x3300E5FF)
+            }
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        card.addView(input, LinearLayout.LayoutParams(dp(250), LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(14) })
+
+        val create = {
+            val name = input.text.toString().trim().ifBlank { suggested }
+            val profile = KeyStore.createProfile(this, name)
+            removeNameDialog()
+            if (editMode) setEditMode(false)
+            buttonsHidden = false
+            reloadKeys()
+            refreshViewMarkers()
+            Toast.makeText(this, "Created \u201C${profile.name}\u201D", Toast.LENGTH_SHORT).show()
+        }
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { create(); true } else false
+        }
+
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        fun textButton(label: String, color: Int, onClick: () -> Unit) = TextView(this).apply {
+            text = label
+            setTextColor(color)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTypeface(typeface, Typeface.BOLD)
+            isAllCaps = true
+            letterSpacing = 0.04f
+            isClickable = true
+            background = rippleBackground()
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setOnClickListener { onClick() }
+        }
+        buttons.addView(textButton("Cancel", 0xFFBBBBBB.toInt()) { removeNameDialog() })
+        buttons.addView(textButton("Create", 0xFF00E5FF.toInt()) { create() })
+        card.addView(buttons, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(4) })
+
+        // Back key dismisses the dialog (after the IME closes on the first press).
+        card.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK &&
+                event.action == android.view.KeyEvent.ACTION_UP) {
+                removeNameDialog(); true
+            } else false
+        }
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_DIM_BEHIND,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+            dimAmount = 0.55f
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        nameDialog = card
+        runCatching { wm.addView(card, lp) }
+        input.requestFocus()
+        input.post {
+            (getSystemService(Context.INPUT_METHOD_SERVICE)
+                as? android.view.inputmethod.InputMethodManager)
+                ?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 
     private fun addKeyFromOverlay() {
