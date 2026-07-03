@@ -10,7 +10,11 @@
     <string name="action_hide">Hide</string>
     <string name="action_show">Show</string>
     <string name="action_stop">Exit</string>
-    <string name="accessibility_description">Lets Precision Buttons tap the screen for you. No taps happen unless you press a button.</string>
+    <string name="accessibility_description">Lets Precision Buttons tap the screen for you. No taps happen unless you press a button. It never reads your screen content or personal data.</string>
+    <string name="accessibility_disclosure_title">Enable tap gestures</string>
+    <string name="accessibility_disclosure_message">Precision Buttons uses Android\'s Accessibility service to tap the screen at positions you choose.\n\n\u2022 It does NOT read any text, app content, or personal data on your screen.\n\u2022 It does NOT act on its own \u2014 a tap only happens when you press one of your buttons.\n\u2022 Nothing is collected, stored, or sent anywhere.\n\nNext, turn on \u201CPrecision Buttons\u201D in Accessibility settings.</string>
+    <string name="action_allow">Open settings</string>
+    <string name="action_no_thanks">No thanks</string>
     <string name="settings_title">Settings</string>
     <string name="settings_section_feedback">FEEDBACK</string>
     <string name="settings_haptics_title">Haptic feedback</string>

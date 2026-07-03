@@ -58,12 +58,21 @@ object KeyStore {
     fun loadProfiles(context: Context): MutableList<Profile> {
         ensureMigrated(context)
         val raw = prefs(context).getString(KEY_PROFILES, null) ?: return mutableListOf()
-        return try {
-            val arr = JSONArray(raw)
-            MutableList(arr.length()) { i -> Profile.fromJson(arr.getJSONObject(i)) }
+        val arr = try {
+            JSONArray(raw)
         } catch (e: Exception) {
-            mutableListOf()
+            return mutableListOf()
         }
+        // Parse each profile independently so one corrupt entry doesn't discard the whole set.
+        val out = mutableListOf<Profile>()
+        for (i in 0 until arr.length()) {
+            try {
+                out.add(Profile.fromJson(arr.getJSONObject(i)))
+            } catch (e: Exception) {
+                // Skip only the malformed profile.
+            }
+        }
+        return out
     }
 
     fun saveProfiles(context: Context, profiles: List<Profile>) {

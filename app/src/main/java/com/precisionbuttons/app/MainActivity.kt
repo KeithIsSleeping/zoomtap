@@ -98,7 +98,7 @@ class MainActivity : AppCompatActivity() {
             ).joinToString("\n")
 
             when {
-                !accEnabled -> setPrimary("Enable accessibility service") { openAccessibilitySettings() }
+                !accEnabled -> setPrimary("Enable accessibility service") { showAccessibilityDisclosure() }
                 !canOverlay -> setPrimary("Allow display over other apps") { requestOverlayPermission() }
             }
 
@@ -265,6 +265,20 @@ class MainActivity : AppCompatActivity() {
         }.onFailure {
             Toast.makeText(this, "Open Settings > Accessibility > Precision Buttons", Toast.LENGTH_LONG).show()
         }
+    }
+
+    /**
+     * Prominent disclosure required by Google Play before an AccessibilityService can be enabled:
+     * explain in-app what the service does and require an affirmative tap before sending the user
+     * to system Accessibility settings.
+     */
+    private fun showAccessibilityDisclosure() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.accessibility_disclosure_title)
+            .setMessage(R.string.accessibility_disclosure_message)
+            .setPositiveButton(R.string.action_allow) { _, _ -> openAccessibilitySettings() }
+            .setNegativeButton(R.string.action_no_thanks, null)
+            .show()
     }
 
     private fun toggleService() {

@@ -87,6 +87,9 @@ class KeyAccessibilityService : AccessibilityService() {
             if (tap.attempts < 5) {
                 tapQueue.addFirst(tap.copy(attempts = tap.attempts + 1))
                 handler.postDelayed({ pumpTapQueue() }, 16L)
+            } else {
+                // Give up on this tap, but keep the queue moving so later taps aren't stranded.
+                pumpTapQueue()
             }
         } else {
             // Watchdog: if the completion callback never arrives, don't let the queue stall forever.

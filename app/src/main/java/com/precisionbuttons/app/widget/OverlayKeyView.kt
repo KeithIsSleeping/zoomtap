@@ -335,7 +335,7 @@ class OverlayKeyView(
                         } else {
                             lp.x = startX + dx
                             lp.y = startY + dy
-                            wm?.updateViewLayout(this, lp)
+                            runCatching { wm?.updateViewLayout(this, lp) }
                         }
                     }
                     true
@@ -449,7 +449,7 @@ class OverlayKeyView(
                         config.height = h
                         lp.height = h + 2 * edgePadPx
                     }
-                    wm?.updateViewLayout(this, lp)
+                    runCatching { wm?.updateViewLayout(this, lp) }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
