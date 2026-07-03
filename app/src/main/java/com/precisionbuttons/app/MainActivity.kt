@@ -5,6 +5,10 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.View
 import android.widget.EditText
 import android.widget.PopupMenu
@@ -91,11 +95,7 @@ class MainActivity : AppCompatActivity() {
         binding.setupCard.visibility = if (allReady) View.GONE else View.VISIBLE
 
         if (!allReady) {
-            fun mark(done: Boolean) = if (done) "\u2713" else "\u2022"
-            binding.setupStepsText.text = listOf(
-                "${mark(accEnabled)}  Accessibility service enabled",
-                "${mark(canOverlay)}  Display over other apps allowed"
-            ).joinToString("\n")
+            binding.setupStepsText.text = buildSetupChecklist(accEnabled, canOverlay)
 
             when {
                 !accEnabled -> setPrimary("Enable accessibility service") { showAccessibilityDisclosure() }
@@ -130,6 +130,31 @@ class MainActivity : AppCompatActivity() {
             cornerRadius = 100f
             setColor((accent and 0x00FFFFFF) or 0x22000000)
         }
+    }
+
+    /**
+     * Renders the two setup requirements as a clear checklist: a green check for done, a hollow
+     * amber circle for still-to-do, so the state is never mistaken for a status claim.
+     */
+    private fun buildSetupChecklist(accEnabled: Boolean, canOverlay: Boolean): CharSequence {
+        val done = 0xFF4CAF50.toInt()
+        val todo = 0xFFFFB300.toInt()
+        val sb = SpannableStringBuilder()
+
+        fun row(complete: Boolean, label: String, last: Boolean) {
+            val start = sb.length
+            val glyph = if (complete) "\u2713" else "\u25CB"
+            val state = if (complete) "Done" else "Needed"
+            sb.append("$glyph  $label \u2014 $state")
+            val color = if (complete) done else todo
+            sb.setSpan(ForegroundColorSpan(color), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (!last) sb.append("\n")
+        }
+
+        row(accEnabled, "Accessibility service", last = false)
+        row(canOverlay, "Display over other apps", last = true)
+        return sb
     }
 
     /** Start = cyan (calm/ready), Stop = magenta (active/attention). */
