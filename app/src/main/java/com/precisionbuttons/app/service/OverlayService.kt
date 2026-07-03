@@ -372,7 +372,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         view.locked = profileLocked
         view.editMode = editMode
         view.reapplyGeometry()
-        android.util.Log.d("PBpos", "add key='${config.label}' cfg=(${config.x},${config.y}) ${config.width}x${config.height} rot=${displayRotation()} screen=${screenSize()} -> win=(${lp.x},${lp.y}) ${lp.width}x${lp.height}")
         runCatching { wm.addView(view, lp) }
         keyViews.add(view)
     }
@@ -711,7 +710,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         if (buttonsHidden == hidden || editMode) return
         buttonsHidden = hidden
         if (hidden) {
-            keyViews.forEach { kv -> kv.params?.let { android.util.Log.d("PBpos", "hide key='${kv.config.label}' win=(${it.x},${it.y}) rot=${displayRotation()} screen=${screenSize()}") } }
             removeAllKeyViews()
             removeViewMarkers()
         } else {
