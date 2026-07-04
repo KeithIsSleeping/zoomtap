@@ -13,3 +13,6 @@ captures/
 keystore.properties
 *.jks
 *.keystore
+
+# Personal device screenshots used only for the Play listing (show the user's home screen)
+play-assets/shot_*.png
