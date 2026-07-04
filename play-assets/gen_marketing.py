@@ -79,9 +79,16 @@ def draw_button(d, cx, cy, size, bg, fg, label, radius_ratio=0.28, shadow_img=No
     if shadow_img is not None:
         soft_shadow(shadow_img, box, r, blur=int(size * 0.22), alpha=120, grow=int(size * 0.05))
     d.rounded_rectangle(box, radius=r, fill=bg + (255,))
-    f = font(int(size * 0.42), bold=True)
+    # auto-fit the label within the button width
+    fs = int(size * 0.42)
+    f = font(fs, bold=True)
     tb = d.textbbox((0, 0), label, font=f)
-    d.text((cx - (tb[2] - tb[0]) / 2, cy - (tb[3] - tb[1]) / 2 - tb[1]), label, font=f, fill=fg + (255,))
+    maxw = size * 0.76
+    if tb[2] - tb[0] > maxw:
+        fs = max(10, int(fs * maxw / (tb[2] - tb[0])))
+        f = font(fs, bold=True)
+        tb = d.textbbox((0, 0), label, font=f)
+    d.text((cx - (tb[2] - tb[0]) / 2 - tb[0], cy - (tb[3] - tb[1]) / 2 - tb[1]), label, font=f, fill=fg + (255,))
 
 
 def draw_crosshair(img, cx, cy, R, color):
@@ -165,6 +172,137 @@ def status_bar(d, sx, sy, sw, color=(210, 214, 226)):
 
 # ---- rendered scenes (drawn at native screen pixel size) --------------------
 
+def _game_backdrop(SW, SH):
+    """A dark mobile-game arena: vignette + perspective floor grid + a target."""
+    S = min(SW, SH)
+    img = Image.new("RGBA", (SW, SH), (11, 14, 22, 255))
+    # top spotlight
+    spot = Image.new("RGBA", (SW, SH), (0, 0, 0, 0))
+    ImageDraw.Draw(spot).ellipse([SW * 0.18, -SH * 0.10, SW * 0.82, SH * 0.55],
+                                 fill=(38, 60, 78, 130))
+    img.alpha_composite(spot.filter(ImageFilter.GaussianBlur(int(S * 0.10))))
+    d = ImageDraw.Draw(img)
+    # perspective floor grid (lower half)
+    horizon = SH * 0.46
+    vpx = SW * 0.5
+    grid = (44, 92, 104, 90)
+    for i in range(-6, 7):
+        x = vpx + i * SW * 0.09
+        d.line([(vpx + i * SW * 0.018, horizon), (x, SH)], fill=grid, width=2)
+    step = 1.0
+    y = horizon
+    while y < SH:
+        d.line([(0, y), (SW, y)], fill=grid, width=2)
+        step *= 1.35
+        y += (SH - horizon) * 0.10 * step
+    # enemy target glow + reticle (upper area)
+    ex, ey = SW * 0.5, SH * 0.27
+    glow = Image.new("RGBA", (SW, SH), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([ex - S * 0.13, ey - S * 0.13, ex + S * 0.13, ey + S * 0.13],
+                                 fill=(255, 80, 60, 120))
+    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(int(S * 0.05))))
+    d.ellipse([ex - S * 0.05, ey - S * 0.05, ex + S * 0.05, ey + S * 0.05],
+              outline=(255, 90, 70, 255), width=max(3, int(S * 0.008)))
+    return img
+
+
+def _healthbar(d, x, y, w, h):
+    d.rounded_rectangle([x, y, x + w, y + h], radius=h // 2, fill=(255, 255, 255, 30))
+    d.rounded_rectangle([x + 3, y + 3, x + int(w * 0.62) - 3, y + h - 3], radius=(h - 6) // 2,
+                        fill=(76, 220, 120, 255))
+
+
+def _joystick(img, cx, cy, R):
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+    ld.ellipse([cx - R, cy - R, cx + R, cy + R], fill=(255, 255, 255, 26),
+               outline=(255, 255, 255, 70), width=max(2, int(R * 0.05)))
+    kr = R * 0.44
+    ld.ellipse([cx - kr, cy - kr, cx + kr, cy + kr], fill=(255, 255, 255, 90))
+    img.alpha_composite(layer)
+
+
+def _native_btn(img, cx, cy, r, label, highlight=False):
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+    ld.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 30),
+               outline=(255, 255, 255, 90), width=max(2, int(r * 0.10)))
+    f = font(int(r * 0.7), bold=True)
+    tb = ld.textbbox((0, 0), label, font=f)
+    ld.text((cx - (tb[2] - tb[0]) / 2 - tb[0], cy - (tb[3] - tb[1]) / 2 - tb[1]), label, font=f,
+            fill=(235, 238, 246, 230))
+    img.alpha_composite(layer)
+    if highlight:
+        hl = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        ImageDraw.Draw(hl).ellipse([cx - r * 1.35, cy - r * 1.35, cx + r * 1.35, cy + r * 1.35],
+                                   outline=WHITE + (255,), width=max(3, int(r * 0.14)))
+        img.alpha_composite(hl)
+
+
+def scene_game(SW, SH):
+    """Mobile-game scene: cramped native controls + a big labelled thumb button."""
+    S = min(SW, SH)
+    img = _game_backdrop(SW, SH)
+    d = ImageDraw.Draw(img)
+    # HUD: health + score (top-left, below status bar)
+    _healthbar(d, SW * 0.05, SH * 0.075, S * 0.34, S * 0.028)
+    sf = font(int(S * 0.032), bold=True)
+    d.text((SW * 0.05, SH * 0.075 + S * 0.05), "SCORE  12,480", font=sf, fill=(210, 214, 226, 255))
+
+    # virtual joystick (bottom-left)
+    _joystick(img, SW * 0.16, SH * 0.80, R=S * 0.12)
+
+    # cramped native action buttons (bottom-right); the small "fire" is highlighted
+    nr = S * 0.075
+    fire = (SW * 0.86, SH * 0.72)
+    _native_btn(img, SW * 0.80, SH * 0.86, nr, "B")
+    _native_btn(img, SW * 0.93, SH * 0.83, nr, "J")
+    _native_btn(img, fire[0], fire[1], nr, "\u2022", highlight=True)
+    label_pill(img, fire[0], fire[1] - S * 0.16, "Tiny, hard to hit", accent=WHITE, size=int(S * 0.030))
+
+    # BIG floating Precision button under the thumb
+    bx, by = SW * 0.50, SH * 0.78
+    bsize = S * 0.32
+    h = bsize / 2
+    shadow = Image.new("RGBA", (SW, SH), (0, 0, 0, 0))
+    soft_shadow(shadow, [bx - h, by - h, bx + h, by + h], int(bsize * 0.28),
+                blur=int(bsize * 0.22), alpha=150, grow=int(bsize * 0.05))
+    img.alpha_composite(shadow)
+    draw_button(ImageDraw.Draw(img), bx, by, bsize, MAGENTA, WHITE, "FIRE")
+
+    # arrow from the big button to the tiny native fire button
+    curved_arrow(img, (bx + bsize * 0.40, by - bsize * 0.42), (fire[0] - nr * 1.25, fire[1] + nr * 0.15),
+                 color=CYAN, bow=-0.20, width=int(S * 0.013))
+    return img
+
+
+def scene_game_multi(SW, SH):
+    """Game scene showing several big, distinct action buttons (a full layout)."""
+    S = min(SW, SH)
+    img = _game_backdrop(SW, SH)
+    d = ImageDraw.Draw(img)
+    _healthbar(d, SW * 0.05, SH * 0.075, S * 0.34, S * 0.028)
+    sf = font(int(S * 0.032), bold=True)
+    d.text((SW * 0.05, SH * 0.075 + S * 0.05), "SCORE  12,480", font=sf, fill=(210, 214, 226, 255))
+    _joystick(img, SW * 0.15, SH * 0.80, R=S * 0.11)
+
+    # a gamepad-style cluster of big, custom action buttons on the thumb side
+    btns = [
+        (0.84, 0.70, S * 0.19, MAGENTA, WHITE, "FIRE", 0.28),
+        (0.62, 0.78, S * 0.17, CYAN, DARK, "JUMP", 0.28),
+        (0.86, 0.90, S * 0.15, AMBER, DARK, "AIM", 0.30),
+    ]
+    for xf, yf, size, bg, fg, label, rr in btns:
+        cx, cy = SW * xf, SH * yf
+        h = size / 2
+        shadow = Image.new("RGBA", (SW, SH), (0, 0, 0, 0))
+        soft_shadow(shadow, [cx - h, cy - h, cx + h, cy + h], int(size * rr),
+                    blur=int(size * 0.20), alpha=150, grow=int(size * 0.05))
+        img.alpha_composite(shadow)
+        draw_button(ImageDraw.Draw(img), cx, cy, size, bg, fg, label, radius_ratio=rr)
+    return img
+
+
 def scene_hero(SW, SH):
     """Clean 'your screen' with a big button, an arrow, and a target hotspot."""
     S = min(SW, SH)
@@ -239,13 +377,13 @@ def fit_screenshot(path, SW, SH):
 # ---- frame composition ------------------------------------------------------
 
 def compose(W, H, kicker, l1, l2, accent, screen_img, out_path, frame_top=0.235,
-            frame_wf=0.80, arrow_note=None):
+            frame_wf=0.80, arrow_note=None, full=False):
     canvas = brand_bg(W, H)
     landscape = W >= H
-    if landscape:
-        # Landscape canvas: headline on top, a full landscape device frame centred below.
+    if landscape or full:
+        # Fit the whole device frame on-canvas below the headline (no cropping).
         b = int(min(W, H) * 0.014)
-        avail_top, avail_bot = int(H * 0.30), int(H * 0.965)
+        avail_top, avail_bot = int(H * 0.285), int(H * 0.965)
         fh = avail_bot - avail_top
         aspect = screen_img.width / screen_img.height
         sh_in = fh - 2 * b
@@ -264,7 +402,7 @@ def compose(W, H, kicker, l1, l2, accent, screen_img, out_path, frame_top=0.235,
         fy0 = int(H * frame_top)
         fy1 = int(H * 1.14)
         b = int(W * 0.016)
-    rad = int((fx1 - fx0) * (0.06 if landscape else 0.11))
+    rad = int((fx1 - fx0) * (0.06 if landscape else 0.10))
     # frame shadow + bezel
     soft_shadow(canvas, [fx0, fy0, fx1, fy1], rad, blur=int(min(W, H) * 0.05), alpha=170, grow=int(W * 0.008))
     d = ImageDraw.Draw(canvas)
@@ -300,25 +438,29 @@ def build(form):
         raise SystemExit("unknown form " + form)
 
     suffix = form
-    # 1) HERO
-    compose(W, H, "One tap, exact spot",
-            "Press a floating button —", "it taps the pixel you pick.",
-            MAGENTA, scene_hero(SW, SH), os.path.join(OUT, f"{suffix}_1_hero.png"))
-    # 2) PROFILES (real app home)
+    # 1) HERO — one big button maps a tiny control
+    compose(W, H, "Made for gaming",
+            "Trigger tiny game controls", "with one big thumb button.",
+            MAGENTA, scene_game(SW, SH), os.path.join(OUT, f"{suffix}_1_hero.png"), full=True)
+    # 2) MULTI — a full custom layout of big action buttons
+    compose(W, H, "Your layout",
+            "Add a big button", "for every move you make.",
+            CYAN, scene_game_multi(SW, SH), os.path.join(OUT, f"{suffix}_2_layout.png"), full=True)
+    # 3) PROFILES (real app home)
     home = os.path.join(HERE, "shot_home.png" if form == "phone" else f"{form}_home.png")
     compose(W, H, "Profiles",
-            "Group buttons and", "switch layouts instantly.",
-            CYAN, fit_screenshot(home, SW, SH), os.path.join(OUT, f"{suffix}_2_profiles.png"))
-    # 3) CUSTOMIZE (rendered)
-    compose(W, H, "Make it yours",
-            "Size, color, shape", "and label — every button.",
-            AMBER, scene_customize(SW, SH), os.path.join(OUT, f"{suffix}_3_customize.png"))
-    # 4) HUB (real hub, phone only)
+            "A profile per game —", "switch in a single tap.",
+            CYAN, fit_screenshot(home, SW, SH), os.path.join(OUT, f"{suffix}_3_profiles.png"))
+    # 4) CUSTOMIZE (rendered)
+    compose(W, H, "Your fit",
+            "Size, color and shape —", "thumb-perfect buttons.",
+            AMBER, scene_customize(SW, SH), os.path.join(OUT, f"{suffix}_4_customize.png"))
+    # 5) HUB (real hub, phone only)
     hub = os.path.join(HERE, "shot_hub.png")
     if os.path.exists(hub) and form == "phone":
-        compose(W, H, "Floating hub",
-                "Control everything", "without reopening the app.",
-                CYAN, fit_screenshot(hub, SW, SH), os.path.join(OUT, f"{suffix}_4_hub.png"))
+        compose(W, H, "In-game hub",
+                "Adjust your buttons", "without leaving the game.",
+                MAGENTA, fit_screenshot(hub, SW, SH), os.path.join(OUT, f"{suffix}_5_hub.png"))
 
 
 if __name__ == "__main__":

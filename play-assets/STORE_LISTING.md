@@ -78,29 +78,33 @@ https://github.com/KeithIsSleeping/precision-buttons
 - `feature_graphic_1024x500.png` — 1024×500 feature graphic (required)
 
 ## Screenshots — UPLOAD THESE (composed marketing set, in `play-assets/marketing/`)
-Polished marketing screenshots with branded background, headline caption, device
-frame, and (hero) a "press button -> taps here" arrow. Upload each set under
-Store listing → "Phone", "7-inch tablet", "10-inch tablet".
+Gaming-themed marketing screenshots: branded background, big headline caption,
+device frame, a realistic mobile-game mock, and large labeled buttons (FIRE/JUMP/
+AIM) — the hero shows an arrow from a big thumb button to a tiny "hard to hit"
+native control. Upload each set under Store listing → "Phone", "7-inch tablet",
+"10-inch tablet".
 
 **Phone** (1080×1920):
-- `phone_1_hero.png` — "Press a floating button — it taps the pixel you pick."
-- `phone_2_profiles.png` — "Group buttons and switch layouts instantly."
-- `phone_3_customize.png` — "Size, color, shape and label — every button."
-- `phone_4_hub.png` — "Control everything without reopening the app."
+- `phone_1_hero.png` — "Trigger tiny game controls with one big thumb button."
+- `phone_2_layout.png` — "Add a big button for every move you make."
+- `phone_3_profiles.png` — "A profile per game — switch in a single tap."
+- `phone_4_customize.png` — "Size, color and shape — thumb-perfect buttons."
+- `phone_5_hub.png` — "Adjust your buttons without leaving the game."
 
 **7-inch tablet** (1200×1920 portrait):
-- `tab7_1_hero.png`, `tab7_2_profiles.png`, `tab7_3_customize.png`
+- `tab7_1_hero.png`, `tab7_2_layout.png`, `tab7_3_profiles.png`, `tab7_4_customize.png`
 
 **10-inch tablet** (1920×1200 landscape):
-- `tab10_1_hero.png`, `tab10_2_profiles.png`, `tab10_3_customize.png`
+- `tab10_1_hero.png`, `tab10_2_layout.png`, `tab10_3_profiles.png`, `tab10_4_customize.png`
 
 Regenerate with: `python gen_marketing.py all`
+(Hero/layout/customize scenes are rendered by gen_marketing.py; profiles/hub embed
+the real app screenshots from `shot_home.png` / `shot_hub.png` / `<form>_home.png`.)
 
 ### Raw device captures (source material, also in `play-assets/`)
 `shot_home/overlay/hub.png` (phone), `tab7_home/overlay.png`, `tab10_home/overlay.png`.
-Clean demo profiles (Gaming/Media/Reader), no personal data. Used as the app-screen
-content inside the marketing frames; can be uploaded directly if you prefer plain
-screenshots over the composed set.
+Clean demo profiles (Gaming/Media/Reader), no personal data. Can be uploaded
+directly if you prefer plain screenshots over the composed set.
 
 ---
 
