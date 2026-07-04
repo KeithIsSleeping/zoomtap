@@ -77,26 +77,30 @@ https://github.com/KeithIsSleeping/precision-buttons
 - `play_icon_512.png` — 512×512 hi-res app icon (PNG, 32-bit)
 - `feature_graphic_1024x500.png` — 1024×500 feature graphic (required)
 
-## Screenshots (in this folder)
-Upload each set under Store listing → "Phone", "7-inch tablet", "10-inch tablet".
-Play requires 2–8 per form factor; phone is mandatory, tablets recommended.
+## Screenshots — UPLOAD THESE (composed marketing set, in `play-assets/marketing/`)
+Polished marketing screenshots with branded background, headline caption, device
+frame, and (hero) a "press button -> taps here" arrow. Upload each set under
+Store listing → "Phone", "7-inch tablet", "10-inch tablet".
 
-**Phone** (1080×2400 portrait):
-- `shot_home.png` — app home: Start overlay + Gaming / Media / Reader profiles
-- `shot_overlay.png` — floating A/B buttons + crosshair targets over the home screen
-- `shot_hub.png` — the floating control hub menu (Hide / Switch profile / Edit / Add / Lock / Open app / Exit)
+**Phone** (1080×1920):
+- `phone_1_hero.png` — "Press a floating button — it taps the pixel you pick."
+- `phone_2_profiles.png` — "Group buttons and switch layouts instantly."
+- `phone_3_customize.png` — "Size, color, shape and label — every button."
+- `phone_4_hub.png` — "Control everything without reopening the app."
 
-**7-inch tablet** (1200×1920 portrait, Nexus 7):
-- `tab7_home.png` — app home with the clean demo profiles
-- `tab7_overlay.png` — floating A/B buttons + targets
+**7-inch tablet** (1200×1920 portrait):
+- `tab7_1_hero.png`, `tab7_2_profiles.png`, `tab7_3_customize.png`
 
-**10-inch tablet** (2560×1600 landscape, Nexus 10):
-- `tab10_home.png` — app home with the clean demo profiles
-- `tab10_overlay.png` — floating A/B buttons + targets in a landscape gaming layout
+**10-inch tablet** (1920×1200 landscape):
+- `tab10_1_hero.png`, `tab10_2_profiles.png`, `tab10_3_customize.png`
 
-All screenshots use clean demo profiles (Gaming/Media/Reader) generated with
-`gen_demo_prefs.py` — no personal data. Phone screenshots (`shot_*.png`) are
-gitignored; tablet screenshots are committed.
+Regenerate with: `python gen_marketing.py all`
+
+### Raw device captures (source material, also in `play-assets/`)
+`shot_home/overlay/hub.png` (phone), `tab7_home/overlay.png`, `tab10_home/overlay.png`.
+Clean demo profiles (Gaming/Media/Reader), no personal data. Used as the app-screen
+content inside the marketing frames; can be uploaded directly if you prefer plain
+screenshots over the composed set.
 
 ---
 
