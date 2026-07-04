@@ -26,10 +26,17 @@ DARK = argb(0xFF, 0x00, 0x1F, 0x26)  # on-cyan dark text
 
 
 def key(label, xf, yf, W, H, bg, fg, tx=None, ty=None, style=0):
-    """Place a button/target by screen fraction (xf, yf) with identity mapping."""
+    """Place a button/target by screen fraction with identity mapping.
+
+    (xf, yf) is the button CENTRE as a fraction of the screen; the stored x/y is
+    the top-left corner, clamped with a margin so the button always fits fully on
+    screen regardless of aspect ratio (narrow phones vs wide landscape tablets).
+    (tx, ty) is the tap target point (the crosshair centres on it).
+    """
     s = int(min(W, H) * 0.11)
-    nx = int(W * xf)
-    ny = int(H * yf)
+    margin = int(s * 0.35)
+    nx = min(max(int(W * xf - s / 2), margin), W - s - margin)
+    ny = min(max(int(H * yf - s / 2), margin), H - s - margin)
     tnx = int(W * (tx if tx is not None else 0.5))
     tny = int(H * (ty if ty is not None else 0.5))
     return {
@@ -47,8 +54,8 @@ def build(W, H):
     gaming_id = "11111111-1111-4111-8111-111111111111"
     profiles = [
         {"id": gaming_id, "name": "Gaming", "locked": False, "keys": [
-            key("A", 0.90, 0.60, W, H, MAGENTA, WHITE, tx=0.34, ty=0.52, style=0),
-            key("B", 0.82, 0.40, W, H, CYAN, DARK, tx=0.30, ty=0.34, style=0),
+            key("A", 0.88, 0.58, W, H, MAGENTA, WHITE, tx=0.34, ty=0.52, style=0),
+            key("B", 0.80, 0.42, W, H, CYAN, DARK, tx=0.30, ty=0.34, style=0),
         ]},
         {"id": "22222222-2222-4222-8222-222222222222", "name": "Media", "locked": False, "keys": [
             key("Skip", 0.72, 0.55, W, H, AMBER, DARK, tx=0.42, ty=0.50, style=2),

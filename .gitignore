@@ -15,5 +15,4 @@ keystore.properties
 *.keystore
 
 # Personal device screenshots used only for the Play listing (show the user's home screen)
-play-assets/shot_*.png
 play-assets/demo_prefs_*.xml
