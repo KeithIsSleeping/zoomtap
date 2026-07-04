@@ -85,10 +85,11 @@ class MainActivity : AppCompatActivity() {
         val accEnabled = KeyAccessibilityService.isEnabled(this)
         val running = OverlayService.isRunning
 
-        styleServiceButton(running)
         // Both permissions are required for taps to actually fire, so don't let the user start
         // the overlay (and hit silent tap failures) until accessibility is also enabled.
-        binding.serviceButton.isEnabled = canOverlay && accEnabled
+        val serviceEnabled = canOverlay && accEnabled
+        binding.serviceButton.isEnabled = serviceEnabled
+        styleServiceButton(running, serviceEnabled)
 
         adapter.submit(KeyStore.loadProfiles(this))
 
@@ -159,21 +160,32 @@ class MainActivity : AppCompatActivity() {
         return sb
     }
 
-    /** Start = cyan (calm/ready), Stop = magenta (active/attention). */
-    private fun styleServiceButton(running: Boolean) {
+    /** Start = cyan (calm/ready), Stop = magenta (active/attention). Dimmed grey when disabled. */
+    private fun styleServiceButton(running: Boolean, enabled: Boolean) {
         val btn = binding.serviceButton
-        if (running) {
-            btn.text = "Stop overlay"
-            btn.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFF2266.toInt())
-            btn.setTextColor(0xFFFFFFFF.toInt())
-            btn.setIconResource(R.drawable.ic_stop)
-            btn.iconTint = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
-        } else {
-            btn.text = "Start overlay"
-            btn.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF00E5FF.toInt())
-            btn.setTextColor(0xFF001F26.toInt())
-            btn.setIconResource(R.drawable.ic_target)
-            btn.iconTint = android.content.res.ColorStateList.valueOf(0xFF001F26.toInt())
+        when {
+            !enabled -> {
+                // Setup incomplete: read as clearly non-actionable so it isn't tapped in vain.
+                btn.text = "Start overlay"
+                btn.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF2C2C3D.toInt())
+                btn.setTextColor(0xFF6C6C7A.toInt())
+                btn.setIconResource(R.drawable.ic_target)
+                btn.iconTint = android.content.res.ColorStateList.valueOf(0xFF6C6C7A.toInt())
+            }
+            running -> {
+                btn.text = "Stop overlay"
+                btn.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFF2266.toInt())
+                btn.setTextColor(0xFFFFFFFF.toInt())
+                btn.setIconResource(R.drawable.ic_stop)
+                btn.iconTint = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
+            }
+            else -> {
+                btn.text = "Start overlay"
+                btn.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF00E5FF.toInt())
+                btn.setTextColor(0xFF001F26.toInt())
+                btn.setIconResource(R.drawable.ic_target)
+                btn.iconTint = android.content.res.ColorStateList.valueOf(0xFF001F26.toInt())
+            }
         }
     }
 
