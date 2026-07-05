@@ -77,34 +77,29 @@ https://github.com/KeithIsSleeping/precision-buttons
 - `play_icon_512.png` — 512×512 hi-res app icon (PNG, 32-bit)
 - `feature_graphic_1024x500.png` — 1024×500 feature graphic (required)
 
-## Screenshots — UPLOAD THESE (composed marketing set, in `play-assets/marketing/`)
-Gaming-themed marketing screenshots: branded background, big headline caption,
-device frame, a realistic mobile-game mock, and large labeled buttons (FIRE/JUMP/
-AIM) — the hero shows an arrow from a big thumb button to a tiny "hard to hit"
-native control. Upload each set under Store listing → "Phone", "7-inch tablet",
-"10-inch tablet".
+## Screenshots — UPLOAD THESE (real device captures, in `play-assets/store_screenshots/`)
+Plain, real screenshots of the running app — no frames or captions. Each overlay/
+hub shot shows the actual floating buttons (big, labeled FIRE / JUMP / AIM) with
+their real crosshair targets, captured over a clean full-screen dark backdrop so
+the gaming use case reads clearly. Upload each set under Store listing → "Phone",
+"7-inch tablet", "10-inch tablet".
 
-**Phone** (1080×1920):
-- `phone_1_hero.png` — "Trigger tiny game controls with one big thumb button."
-- `phone_2_layout.png` — "Add a big button for every move you make."
-- `phone_3_profiles.png` — "A profile per game — switch in a single tap."
-- `phone_4_customize.png` — "Size, color and shape — thumb-perfect buttons."
-- `phone_5_hub.png` — "Adjust your buttons without leaving the game."
+**Phone** (1080×2400):
+- `phone_1_overlay.png` — big FIRE/JUMP/AIM buttons + color-matched tap targets
+- `phone_2_hub.png` — the floating control hub open (Hide / Switch profile / Edit / Add / Lock / Open app / Exit)
+- `phone_3_home.png` — app home: Start overlay + Gaming / Media / Reader profiles
 
 **7-inch tablet** (1200×1920 portrait):
-- `tab7_1_hero.png`, `tab7_2_layout.png`, `tab7_3_profiles.png`, `tab7_4_customize.png`
+- `tab7_1_overlay.png`, `tab7_2_hub.png`, `tab7_3_home.png`
 
-**10-inch tablet** (1920×1200 landscape):
-- `tab10_1_hero.png`, `tab10_2_layout.png`, `tab10_3_profiles.png`, `tab10_4_customize.png`
+**10-inch tablet** (2560×1600 landscape):
+- `tab10_1_overlay.png`, `tab10_2_hub.png`, `tab10_3_home.png`
 
-Regenerate with: `python gen_marketing.py all`
-(Hero/layout/customize scenes are rendered by gen_marketing.py; profiles/hub embed
-the real app screenshots from `shot_home.png` / `shot_hub.png` / `<form>_home.png`.)
-
-### Raw device captures (source material, also in `play-assets/`)
-`shot_home/overlay/hub.png` (phone), `tab7_home/overlay.png`, `tab10_home/overlay.png`.
-Clean demo profiles (Gaming/Media/Reader), no personal data. Can be uploaded
-directly if you prefer plain screenshots over the composed set.
+How they were produced (all real screencaps):
+- Big labeled demo buttons via `gen_showcase_prefs.py` (clean Gaming profile, no personal data).
+- A clean dark backdrop via `gen_backdrop.py`, shown full-screen (Google Photos immersive) so there is no launcher clutter.
+- The overlay runs on top; captured with `adb exec-out screencap`.
+- Home shots are the real app UI (`shot_home.png` / `<form>_home.png`).
 
 ---
 
