@@ -92,10 +92,8 @@ def make_feature(path, W=1024, H=500):
     d = ImageDraw.Draw(base)
     # Text on the left
     title_font = load_font(96, bold=True)
-    sub_font = load_font(40, bold=False)
     d.text((70, H * 0.30), "Precision", font=title_font, fill=WHITE)
     d.text((70, H * 0.30 + 100), "Buttons", font=title_font, fill=CYAN)
-    d.text((72, H * 0.30 + 210), "Floating tap buttons, exactly where you want", font=sub_font, fill=(176, 176, 192))
     base.convert("RGB").save(path, "PNG")
     print("wrote", path)
 
