@@ -1,7 +1,0 @@
-Precision Buttons runs a foreground service that renders a floating, always-on-top overlay of user-customizable buttons. These buttons stay on screen and remain tappable while the user is inside other apps and games, and an ongoing notification shows the overlay is active.
-
-Why it must start immediately: The moment the user turns the overlay on, the buttons must appear and be responsive over whatever app or game is currently in the foreground. Any startup delay would mean the on-screen controls aren't available exactly when the user reaches to tap them, defeating the feature.
-
-Why it cannot be paused or restarted: The overlay must remain continuously present and interactive for the entire session the user has it enabled - for example, throughout a game. If the service were paused, deferred, or killed and restarted, the buttons would disappear or stop responding mid-use, causing missed taps and breaking the core functionality. The service runs only while the user has explicitly enabled the overlay and stops as soon as they tap Exit.
-
-None of the standard foreground service types describe a user-controlled on-screen button overlay, so FOREGROUND_SERVICE_SPECIAL_USE is required.
