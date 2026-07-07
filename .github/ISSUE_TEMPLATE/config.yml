@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Email the developer
+    url: mailto:keithklein@gmail.com
+    about: For private questions or anything not suited to a public issue.
+  - name: Privacy Policy
+    url: https://keithissleeping.github.io/precision-buttons/privacy.html
+    about: Read how Precision Buttons handles your data.
