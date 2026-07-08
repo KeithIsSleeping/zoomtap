@@ -172,6 +172,64 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
+    <!-- In-app update prompt (shown only when Play reports an update is available) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/updateCard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:visibility="gone"
+        app:cardBackgroundColor="@color/pb_surface_container"
+        app:cardCornerRadius="20dp"
+        app:cardElevation="0dp"
+        app:strokeWidth="1dp"
+        app:strokeColor="@color/pb_cyan">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/updateTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Update available"
+                    android:textColor="@color/pb_on_surface"
+                    android:textStyle="bold"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/updateSubtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="2dp"
+                    android:text="A new version is ready"
+                    android:textColor="@color/pb_on_surface_variant"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/updateButton"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginStart="12dp"
+                app:cornerRadius="22dp"
+                app:backgroundTint="@color/pb_cyan"
+                android:textColor="@color/pb_on_cyan"
+                android:textStyle="bold"
+                android:text="Update" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
     <!-- Profiles section header -->
     <LinearLayout
         android:layout_width="match_parent"

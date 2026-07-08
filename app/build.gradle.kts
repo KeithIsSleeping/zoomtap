@@ -72,4 +72,6 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    // Google Play in-app updates (flexible flow, prompts the user to update from within the app).
+    implementation("com.google.android.play:app-update:2.1.0")
 }

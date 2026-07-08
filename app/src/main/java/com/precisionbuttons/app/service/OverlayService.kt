@@ -1228,8 +1228,14 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         if (editMode) {
             item("\u2713", "Done", false) { setEditMode(false) }
             item("\uFF0B", "Add", false) { addKeyFromOverlay() }
-            // Locking exits edit mode, so while editing the profile is always unlocked here.
-            item("", "Lock", false, R.drawable.ic_locked) { setProfileLocked(true) }
+            // A profile can be locked while still in edit mode (e.g. long-pressing a button to open
+            // its menu forces edit mode on without unlocking), so reflect the real lock state here
+            // rather than assuming editing always implies unlocked.
+            if (profileLocked) {
+                item("", "Unlock", false, R.drawable.ic_unlocked) { setProfileLocked(false) }
+            } else {
+                item("", "Lock", false, R.drawable.ic_locked) { setProfileLocked(true) }
+            }
             divider()
             item("\u2197\uFE0E", "Open app", false) { openApp() }
             item("\u2715", "Exit", true) {

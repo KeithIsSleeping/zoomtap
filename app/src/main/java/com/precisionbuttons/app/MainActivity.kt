@@ -22,6 +22,15 @@ import com.precisionbuttons.app.model.Profile
 import com.precisionbuttons.app.service.KeyAccessibilityService
 import com.precisionbuttons.app.service.OverlayService
 import com.precisionbuttons.app.ui.ProfileAdapter
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.play.core.appupdate.AppUpdateInfo
+import com.google.android.play.core.appupdate.AppUpdateManager
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.appupdate.AppUpdateOptions
+import com.google.android.play.core.install.InstallStateUpdatedListener
+import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.InstallStatus
+import com.google.android.play.core.install.model.UpdateAvailability
 
 /**
  * Profile manager: the app's home is a list of saved key presets ("profiles"). Tap one to make it
@@ -34,6 +43,31 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: ProfileAdapter
 
     private var primaryAction: () -> Unit = {}
+
+    private lateinit var appUpdateManager: AppUpdateManager
+    private var pendingUpdateInfo: AppUpdateInfo? = null
+    private var updateDownloaded = false
+
+    // Result of the Play update consent dialog; if the user backs out we keep the card for retry.
+    private val updateLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode != RESULT_OK) {
+            Toast.makeText(this, "Update not started", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Flexible updates download in the background; swap the card to a "Restart" prompt when ready.
+    private val installListener = InstallStateUpdatedListener { state ->
+        when (state.installStatus()) {
+            InstallStatus.DOWNLOADED -> {
+                updateDownloaded = true
+                showUpdateDownloadedUi()
+            }
+            InstallStatus.INSTALLED -> hideUpdateUi()
+            else -> {}
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,11 +100,21 @@ class MainActivity : AppCompatActivity() {
         binding.settingsButton.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
+
+        appUpdateManager = AppUpdateManagerFactory.create(this)
+        appUpdateManager.registerListener(installListener)
+        binding.updateButton.setOnClickListener { onUpdateButtonClicked() }
+    }
+
+    override fun onDestroy() {
+        appUpdateManager.unregisterListener(installListener)
+        super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
         refreshUi()
+        checkForUpdate()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -78,6 +122,71 @@ class MainActivity : AppCompatActivity() {
         // The overlay can create/switch profiles while this screen is still visible beneath it;
         // regaining window focus (e.g. after the overlay dialog closes) is our cue to re-read them.
         if (hasFocus) refreshUi()
+    }
+
+    // --- In-app updates -------------------------------------------------------
+
+    /**
+     * Asks Play whether a newer version is available (or already downloaded) and surfaces the
+     * in-app update card accordingly. Uses a flexible update so the download runs in the background
+     * and the user chooses when to restart to install. Only works for builds installed from Play.
+     */
+    private fun checkForUpdate() {
+        if (!::appUpdateManager.isInitialized) return
+        appUpdateManager.appUpdateInfo
+            .addOnSuccessListener { info ->
+                when {
+                    // A download that finished earlier (e.g. before the app was backgrounded).
+                    info.installStatus() == InstallStatus.DOWNLOADED -> {
+                        updateDownloaded = true
+                        showUpdateDownloadedUi()
+                    }
+                    info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE &&
+                        info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE) -> {
+                        pendingUpdateInfo = info
+                        updateDownloaded = false
+                        showUpdateAvailableUi()
+                    }
+                    else -> hideUpdateUi()
+                }
+            }
+            .addOnFailureListener { hideUpdateUi() }
+    }
+
+    private fun onUpdateButtonClicked() {
+        if (updateDownloaded) {
+            // Second tap: install the already-downloaded update (this restarts the app).
+            appUpdateManager.completeUpdate()
+            return
+        }
+        val info = pendingUpdateInfo ?: return
+        runCatching {
+            appUpdateManager.startUpdateFlowForResult(
+                info,
+                updateLauncher,
+                AppUpdateOptions.newBuilder(AppUpdateType.FLEXIBLE).build()
+            )
+        }.onFailure {
+            Toast.makeText(this, "Couldn't start the update", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showUpdateAvailableUi() {
+        binding.updateTitle.text = "Update available"
+        binding.updateSubtitle.text = "A new version of Precision Buttons is ready"
+        binding.updateButton.text = "Update"
+        binding.updateCard.visibility = View.VISIBLE
+    }
+
+    private fun showUpdateDownloadedUi() {
+        binding.updateTitle.text = "Update ready"
+        binding.updateSubtitle.text = "Restart to finish installing"
+        binding.updateButton.text = "Restart"
+        binding.updateCard.visibility = View.VISIBLE
+    }
+
+    private fun hideUpdateUi() {
+        binding.updateCard.visibility = View.GONE
     }
 
     private fun refreshUi() {
