@@ -19,4 +19,7 @@
     <string name="settings_section_feedback">FEEDBACK</string>
     <string name="settings_haptics_title">Haptic feedback</string>
     <string name="settings_haptics_summary">Vibrate when a button is tapped.</string>
+    <string name="settings_section_controls">CONTROLS</string>
+    <string name="settings_longpress_edit_title">Long-press to edit</string>
+    <string name="settings_longpress_edit_summary">Hold a button to enter edit mode. When off, you can still edit from the app or the hub menu.</string>
 </resources>

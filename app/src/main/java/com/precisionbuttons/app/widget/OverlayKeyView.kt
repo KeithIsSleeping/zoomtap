@@ -397,9 +397,14 @@ class OverlayKeyView(
      * enters edit mode (handled by the listener), so a long-press is the single gesture for "edit
      * this button"; in edit mode it just reopens the menu. The release that follows is suppressed by
      * [longPressed] so it never also fires a tap.
+     *
+     * The enter-edit-mode gesture is opt-in (KeyStore.isLongPressEditEnabled, default off): while not
+     * editing and with it disabled, no long-press is scheduled, so a held button behaves as a normal
+     * tap. In edit mode the long-press always works (reopening the menu is the core editing action).
      */
     private fun scheduleLongPress() {
         clearLongPress()
+        if (!editMode && !KeyStore.isLongPressEditEnabled(context)) return
         val r = Runnable {
             // Guard against firing after the view was detached (e.g. profile switch / rotation
             // while the finger is still down), which would anchor a menu to a stale/zero position.
