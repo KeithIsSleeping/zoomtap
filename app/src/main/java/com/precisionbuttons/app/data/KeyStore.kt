@@ -21,6 +21,7 @@ object KeyStore {
     private const val KEY_HUB_Y = "hub_y"
     private const val KEY_HAPTICS = "haptics_enabled"
     private const val KEY_LONGPRESS_EDIT = "longpress_edit_enabled"
+    private const val KEY_HIDE_ON_HOME = "hide_on_home_enabled"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -218,5 +219,17 @@ object KeyStore {
 
     fun setLongPressEditEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_LONGPRESS_EDIT, enabled).apply()
+    }
+
+    /**
+     * Whether pressing Home automatically minimises the visible buttons into the control hub
+     * (default on). The overlay keeps running; the buttons fly into the hub and are re-shown from
+     * the hub menu, so a game/app underneath isn't left cluttered when the user steps away.
+     */
+    fun isHideOnHomeEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_HIDE_ON_HOME, true)
+
+    fun setHideOnHomeEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_HIDE_ON_HOME, enabled).apply()
     }
 }

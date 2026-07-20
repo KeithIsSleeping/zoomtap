@@ -1,13 +1,18 @@
 package com.precisionbuttons.app.service
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -29,6 +34,8 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -96,6 +103,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // down. Toggled from the hub menu.
     private var buttonsHidden = false
     private var profileLocked = false
+    // Watches for the Home key/gesture so the buttons can auto-minimise into the hub (opt-out
+    // setting). Only registered while the overlay is live. True while the fly-into-hub animation
+    // runs, so a second Home press mid-animation can't start it twice.
+    private var homeWatcher: BroadcastReceiver? = null
+    private var hideAnimating = false
     private var controlHub: View? = null
     private var controlHubParams: WindowManager.LayoutParams? = null
     // The hub's centre, stored in the natural (rotation-0) frame so it stays on the same physical
@@ -170,6 +182,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             pendingEnterEdit = false
         }
         refreshControlHub()
+        registerHomeWatcher()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -265,6 +278,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        unregisterHomeWatcher()
         runCatching { displayManager.unregisterDisplayListener(displayListener) }
         cleanupRecordViews()
         removeKeyMenu()
@@ -724,6 +738,117 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
         refreshControlHub()
         updateNotification()
+    }
+
+    // --- Auto-hide on Home ----------------------------------------------------
+
+    /**
+     * Listens for the Home key/gesture via the system's ACTION_CLOSE_SYSTEM_DIALOGS broadcast (the
+     * classic, permission-free way to notice Home without expanding the accessibility service's
+     * scope — it stays a pure tap dispatcher). Only registered while the overlay is live.
+     */
+    private fun registerHomeWatcher() {
+        if (homeWatcher != null) return
+        // The constant is deprecated for SENDING (apps can't broadcast it since API 31), but the
+        // system still broadcasts it on Home/Recents and a registered receiver may still listen.
+        @Suppress("DEPRECATION")
+        val action = Intent.ACTION_CLOSE_SYSTEM_DIALOGS
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action != action) return
+                // "homekey" = Home pressed/swiped; ignore "recentapps", "globalactions", etc.
+                if (intent.getStringExtra("reason") == "homekey") onHomeGesture()
+            }
+        }
+        val filter = IntentFilter(action)
+        // ACTION_CLOSE_SYSTEM_DIALOGS is a protected system broadcast; NOT_EXPORTED is correct and
+        // it is still delivered by the system on API 33+ (which requires an export flag).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(receiver, filter)
+        }
+        homeWatcher = receiver
+    }
+
+    private fun unregisterHomeWatcher() {
+        homeWatcher?.let { runCatching { unregisterReceiver(it) } }
+        homeWatcher = null
+    }
+
+    /** Home pressed: if enabled and buttons are showing, minimise them into the hub. */
+    private fun onHomeGesture() {
+        if (!KeyStore.isHideOnHomeEnabled(this)) return
+        if (buttonsHidden || editMode || hideAnimating) return
+        hideButtonsToHub()
+    }
+
+    /**
+     * Minimises the visible buttons (and their live tap-target crosshairs) by animating each one
+     * shrinking, fading and flying into the control hub, then hiding them — making it obvious they
+     * were tucked into the hub and can be re-shown from its menu. Falls back to an instant hide if
+     * anything the animation needs is unavailable.
+     */
+    private fun hideButtonsToHub() {
+        val hubLp = controlHubParams
+        if (hubLp == null || keyViews.isEmpty()) {
+            setButtonsHidden(true)
+            return
+        }
+        val hubCx = hubLp.x + hubLp.width / 2f
+        val hubCy = hubLp.y + hubLp.height / 2f
+
+        class Flyer(val view: View, val lp: WindowManager.LayoutParams, val startX: Int, val startY: Int)
+        val flyers = ArrayList<Flyer>()
+        fun collect(view: View, lp: WindowManager.LayoutParams) {
+            flyers.add(Flyer(view, lp, lp.x, lp.y))
+        }
+        keyViews.forEach { kv -> kv.params?.let { collect(kv, it) } }
+        viewMarkers.forEach { collect(it.view, it.lp) }
+
+        hideAnimating = true
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 300L
+            interpolator = AccelerateInterpolator(1.5f)
+            addUpdateListener { a ->
+                val f = a.animatedFraction
+                val scale = 1f - 0.85f * f
+                val alpha = 1f - f
+                flyers.forEach { fl ->
+                    val destX = (hubCx - fl.lp.width / 2f).toInt()
+                    val destY = (hubCy - fl.lp.height / 2f).toInt()
+                    fl.lp.x = (fl.startX + (destX - fl.startX) * f).toInt()
+                    fl.lp.y = (fl.startY + (destY - fl.startY) * f).toInt()
+                    fl.view.scaleX = scale
+                    fl.view.scaleY = scale
+                    fl.view.alpha = alpha
+                    runCatching { wm.updateViewLayout(fl.view, fl.lp) }
+                }
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) = finishHideToHub()
+                override fun onAnimationCancel(animation: Animator) = finishHideToHub()
+            })
+        }
+        animator.start()
+    }
+
+    private fun finishHideToHub() {
+        if (!hideAnimating) return
+        hideAnimating = false
+        // Remove the (now shrunken/faded) key and marker windows and switch the hub to its hidden look.
+        setButtonsHidden(true)
+        // A quick "pop" on the hub so it reads as having caught the buttons.
+        controlHub?.let { hub ->
+            hub.animate().cancel()
+            hub.scaleX = 0.78f
+            hub.scaleY = 0.78f
+            hub.animate().scaleX(1f).scaleY(1f)
+                .setDuration(240L)
+                .setInterpolator(OvershootInterpolator(3.5f))
+                .start()
+        }
     }
 
     /**

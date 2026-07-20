@@ -38,5 +38,10 @@ class SettingsActivity : AppCompatActivity() {
         binding.longPressEditSwitch.setOnCheckedChangeListener { _, checked ->
             KeyStore.setLongPressEditEnabled(this, checked)
         }
+
+        binding.hideOnHomeSwitch.isChecked = KeyStore.isHideOnHomeEnabled(this)
+        binding.hideOnHomeSwitch.setOnCheckedChangeListener { _, checked ->
+            KeyStore.setHideOnHomeEnabled(this, checked)
+        }
     }
 }
