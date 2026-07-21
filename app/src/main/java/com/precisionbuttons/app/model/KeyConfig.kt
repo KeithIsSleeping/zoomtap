@@ -28,7 +28,10 @@ data class KeyConfig(
     var targetStyle: Int = 0,
     var targetSize: Int = 100,
     var targetColor: Int = 0,
-    var targetOpacity: Int = 100
+    var targetOpacity: Int = 100,
+    // Magnification factor for magnify-zone mode: the source region is the destination rect divided
+    // by this, centred on targetX/targetY, and shown zoomed to fill the destination.
+    var zoom: Float = 2.5f
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -49,6 +52,7 @@ data class KeyConfig(
         put("targetSize", targetSize)
         put("targetColor", targetColor)
         put("targetOpacity", targetOpacity)
+        put("zoom", zoom.toDouble())
     }
 
     companion object {
@@ -70,7 +74,8 @@ data class KeyConfig(
             targetStyle = o.optInt("targetStyle", 0),
             targetSize = o.optInt("targetSize", 100),
             targetColor = o.optInt("targetColor", 0),
-            targetOpacity = o.optInt("targetOpacity", 100)
+            targetOpacity = o.optInt("targetOpacity", 100),
+            zoom = o.optDouble("zoom", 2.5).toFloat()
         )
 
         /**

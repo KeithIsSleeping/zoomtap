@@ -2,6 +2,7 @@ package com.precisionbuttons.app.widget
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Paint
@@ -21,6 +22,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 import com.precisionbuttons.app.data.KeyStore
 import com.precisionbuttons.app.model.KeyConfig
@@ -42,7 +44,7 @@ class OverlayKeyView(
 
     interface Listener {
         fun onConfigChanged(view: OverlayKeyView, config: KeyConfig)
-        fun onKeyPressed(config: KeyConfig)
+        fun onKeyPressed(config: KeyConfig, fx: Float, fy: Float)
         fun onKeyLongPressed(view: OverlayKeyView, config: KeyConfig)
         fun onMoveBlockedWhileLocked()
     }
@@ -76,6 +78,23 @@ class OverlayKeyView(
     var params: WindowManager.LayoutParams? = null
         private set
 
+    /**
+     * When true this key renders as a magnification zone: the label is hidden and [magImage] shows a
+     * zoomed image of the source region (fed by the service). A tap is mapped to the source point.
+     */
+    var magnifyMode: Boolean = false
+        set(value) {
+            field = value
+            label.visibility = if (value) GONE else VISIBLE
+            magImage.visibility = if (value) VISIBLE else GONE
+            applyConfig()
+        }
+
+    /** Pushes the latest zoomed source crop into the zone (magnify mode). Null clears it. */
+    fun setMagnified(bmp: Bitmap?) {
+        magImage.setImageBitmap(bmp)
+    }
+
     private val density = resources.displayMetrics.density
     private val minSizePx = (64 * density).toInt()
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -91,6 +110,9 @@ class OverlayKeyView(
 
     private val body = FrameLayout(context)
     private val label = TextView(context)
+    // In magnify mode this shows a zoomed-in live-ish image of the zone's source region; the tap on
+    // it is mapped back to the matching source point and dispatched for real. GONE otherwise.
+    private val magImage = ImageView(context)
     private val cornerHandle = View(context)
     private val rightHandle = View(context)
     private val bottomHandle = View(context)
@@ -105,6 +127,9 @@ class OverlayKeyView(
         // Reject touches that pass through another app's overlay sitting on top of this button, so
         // a malicious window can't trick the user into dispatching an accessibility tap (tapjacking).
         body.filterTouchesWhenObscured = true
+        magImage.scaleType = ImageView.ScaleType.FIT_XY
+        magImage.visibility = GONE
+        body.addView(magImage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         body.addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         // Body is always inset by edgePadPx so the window size is identical in run and edit mode
         // (handles occupy the inset only while editing) — toggling never resizes/moves the window.
@@ -190,8 +215,11 @@ class OverlayKeyView(
         bodyBg.setColor(config.backgroundColor or 0xFF000000.toInt())
         bodyBg.cornerRadius = config.cornerRadius * density
         if (editMode) bodyBg.setStroke((2 * density).toInt(), 0xFFFFFFFF.toInt())
+        else if (magnifyMode) bodyBg.setStroke((1.5f * density).toInt(), 0xFF00E5FF.toInt())
         else bodyBg.setStroke(0, 0)
-        body.alpha = (config.opacity.coerceIn(15, 100)) / 100f
+        // Magnify zones render an opaque image, so keep the body fully opaque regardless of the
+        // per-key opacity slider (which governs a plain button's translucency).
+        body.alpha = if (magnifyMode) 1f else (config.opacity.coerceIn(15, 100)) / 100f
         label.text = config.label
         label.setTextColor(config.textColor)
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize.toFloat())
@@ -374,7 +402,11 @@ class OverlayKeyView(
                             val inside = event.x >= -m && event.y >= -m &&
                                 event.x <= body.width + m && event.y <= body.height + m
                             if (inside) {
-                                listener?.onKeyPressed(config)
+                                // Tap position as a fraction of the body, so a magnify zone can map
+                                // it back to the matching point in its source region.
+                                val fx = if (body.width > 0) (event.x / body.width).coerceIn(0f, 1f) else 0.5f
+                                val fy = if (body.height > 0) (event.y / body.height).coerceIn(0f, 1f) else 0.5f
+                                listener?.onKeyPressed(config, fx, fy)
                                 vibrate()
                             }
                         }

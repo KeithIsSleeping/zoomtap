@@ -17,6 +17,10 @@ import android.content.pm.ServiceInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -74,6 +78,14 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var injecting = false
     private var lastAddMs = 0L
     private val handler = Handler(Looper.getMainLooper())
+
+    // --- Magnify zones --------------------------------------------------------
+    // When on, each key renders a zoomed image of its source region (fed by a periodic screenshot)
+    // and a tap on it is mapped to the matching source point. The loop self-schedules at the
+    // configured refresh interval and is a no-op while hidden / with no magnify keys.
+    private var magnifyMode = false
+    private var magnifyLoopActive = false
+    private val magnifyTick = Runnable { pumpMagnify() }
 
     // Rotation can settle a frame or two after onConfigurationChanged, and some devices only fire a
     // display change (not a config change) for a 180 flip. A DisplayListener re-lays-out the overlay
@@ -278,6 +290,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        magnifyLoopActive = false
         unregisterHomeWatcher()
         runCatching { displayManager.unregisterDisplayListener(displayListener) }
         cleanupRecordViews()
@@ -304,9 +317,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun reloadKeys() {
         injecting = false
         profileLocked = KeyStore.isActiveLocked(this)
+        magnifyMode = KeyStore.isMagnifyModeEnabled(this)
         removeAllKeyViews()
         KeyStore.load(this).filter { it.enabled }.forEach { addKeyView(it) }
         setEditMode(editMode)
+        if (magnifyMode) startMagnifyLoop() else stopMagnifyLoop()
     }
 
     /** Returns the current display size in pixels for the active rotation. */
@@ -386,6 +401,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         view.quarterTurned = { quarterTurned() }
         view.listener = this
         view.locked = profileLocked
+        view.magnifyMode = magnifyMode
         view.editMode = editMode
         view.reapplyGeometry()
         runCatching { wm.addView(view, lp) }
@@ -399,6 +415,92 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun removeAllKeyViews() {
         keyViews.forEach { runCatching { wm.removeView(it) } }
         keyViews.clear()
+    }
+
+    // --- Magnify-zone refresh loop --------------------------------------------
+
+    /** Begins the periodic screenshot->crop->display loop (idempotent). */
+    private fun startMagnifyLoop() {
+        if (magnifyLoopActive) return
+        magnifyLoopActive = true
+        handler.post(magnifyTick)
+    }
+
+    private fun stopMagnifyLoop() {
+        magnifyLoopActive = false
+        handler.removeCallbacks(magnifyTick)
+        // Clear any stale frames so a re-enable doesn't flash the old image.
+        keyViews.forEach { it.setMagnified(null) }
+    }
+
+    /**
+     * One iteration: grabs a screenshot (rate-limited inside the service; a skipped grab returns
+     * null) and pushes a fresh zoomed crop into each magnify zone, then re-schedules itself. Runs
+     * only while zones are visible — it is a cheap no-op while hidden or with no magnify keys.
+     */
+    private fun pumpMagnify() {
+        if (!magnifyLoopActive) return
+        val delay = KeyStore.magnifyRefreshMs(this).toLong()
+        val svc = KeyAccessibilityService.instance
+        val active = magnifyMode && !buttonsHidden && svc != null && keyViews.any { it.magnifyMode }
+        if (!active) {
+            handler.postDelayed(magnifyTick, delay)
+            return
+        }
+        // Ask for a frame no faster than the refresh interval (with headroom under the rate limit).
+        svc!!.captureScreen(minIntervalMs = (delay - 60).coerceAtLeast(220L)) { bmp ->
+            if (bmp != null) {
+                runCatching { applyMagnifyFrame(bmp) }
+                bmp.recycle()
+            }
+            if (magnifyLoopActive) handler.postDelayed(magnifyTick, delay)
+        }
+    }
+
+    private val magnifyPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+    /** Crops each magnify zone's source region out of [full] and pushes the zoomed result in. */
+    private fun applyMagnifyFrame(full: Bitmap) {
+        if (full.width <= 0 || full.height <= 0) return
+        val (sw, sh) = screenSize()
+        // The screenshot may not match the window pixel space exactly; scale screen coords to it.
+        val scaleX = full.width.toFloat() / sw
+        val scaleY = full.height.toFloat() / sh
+        keyViews.forEach { view ->
+            if (!view.magnifyMode) return@forEach
+            val cfg = view.config
+            val rect = view.bodyScreenRect()
+            val destW = rect.width()
+            val destH = rect.height()
+            if (destW <= 0 || destH <= 0) return@forEach
+            val zoom = cfg.zoom.coerceAtLeast(1.1f)
+            // Source region (screen px), centred on the target; unset targets fall back to centre.
+            val (cxs, cys) = if (cfg.targetX >= 0 && cfg.targetY >= 0) {
+                naturalToScreen(cfg.targetX, cfg.targetY)
+            } else {
+                (sw / 2) to (sh / 2)
+            }
+            val srcWs = destW / zoom
+            val srcHs = destH / zoom
+            // Convert the source rect into bitmap pixels and clamp inside the frame.
+            var l = ((cxs - srcWs / 2f) * scaleX).toInt()
+            var t = ((cys - srcHs / 2f) * scaleY).toInt()
+            val bw = (srcWs * scaleX).toInt().coerceAtLeast(2)
+            val bh = (srcHs * scaleY).toInt().coerceAtLeast(2)
+            l = l.coerceIn(0, (full.width - bw).coerceAtLeast(0))
+            t = t.coerceIn(0, (full.height - bh).coerceAtLeast(0))
+            val out = runCatching {
+                Bitmap.createBitmap(destW, destH, Bitmap.Config.ARGB_8888).also { dst ->
+                    Canvas(dst).drawBitmap(
+                        full,
+                        Rect(l, t, l + bw, t + bh),
+                        Rect(0, 0, destW, destH),
+                        magnifyPaint
+                    )
+                }
+            }.getOrNull() ?: return@forEach
+            view.setMagnified(out)
+        }
     }
 
     override fun onConfigChanged(view: OverlayKeyView, config: KeyConfig) {
@@ -452,8 +554,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
     }
 
-    override fun onKeyPressed(config: KeyConfig) {
-        performTap(config)
+    override fun onKeyPressed(config: KeyConfig, fx: Float, fy: Float) {
+        performTap(config, fx, fy)
     }
 
     override fun onKeyLongPressed(view: OverlayKeyView, config: KeyConfig) {
@@ -466,12 +568,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     /**
-     * Injects a tap. If the key has a recorded target it taps there; otherwise it taps the
-     * button's own location. Either way the synthetic tap passes under our own overlay windows,
-     * so [suppressOcclusion] first clears any of them sitting over the tap point — otherwise
-     * Android's tapjacking protection drops the event before it reaches the app below.
+     * Injects a tap. In magnify mode the tap lands at the source point matching where the finger
+     * touched inside the zoomed zone ([fx]/[fy] are the touch position as a fraction of the zone);
+     * otherwise it taps the key's recorded target, or the key's own location if none. Either way the
+     * synthetic tap passes under our own overlay windows, so any of ours sitting over the tap point
+     * are briefly cleared first — else Android's tapjacking protection drops it before it lands.
      */
-    private fun performTap(config: KeyConfig) {
+    private fun performTap(config: KeyConfig, fx: Float = 0.5f, fy: Float = 0.5f) {
         val service = KeyAccessibilityService.instance
         if (service == null) {
             Toast.makeText(this, "Enable Precision Buttons accessibility in Settings", Toast.LENGTH_SHORT).show()
@@ -479,7 +582,24 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
         val cx: Float
         val cy: Float
-        if (config.targetX >= 0 && config.targetY >= 0) {
+        if (magnifyMode) {
+            // Map the touch fraction within the zoomed zone back to the matching source point.
+            val view = keyViews.firstOrNull { it.config.id == config.id } ?: return
+            val rect = view.bodyScreenRect()
+            val destW = rect.width()
+            val destH = rect.height()
+            if (destW <= 0 || destH <= 0) return
+            val zoom = config.zoom.coerceAtLeast(1.1f)
+            val srcWs = destW / zoom
+            val srcHs = destH / zoom
+            val (cxs, cys) = if (config.targetX >= 0 && config.targetY >= 0) {
+                naturalToScreen(config.targetX, config.targetY)
+            } else {
+                val (sw, sh) = screenSize(); (sw / 2) to (sh / 2)
+            }
+            cx = (cxs - srcWs / 2f) + fx * srcWs
+            cy = (cys - srcHs / 2f) + fy * srcHs
+        } else if (config.targetX >= 0 && config.targetY >= 0) {
             // Targets are stored in the natural frame; translate to current screen coords for the tap.
             val (sx, sy) = naturalToScreen(config.targetX, config.targetY)
             cx = sx.toFloat()

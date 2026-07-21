@@ -4,11 +4,15 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Path
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 
 /**
@@ -104,6 +108,51 @@ class KeyAccessibilityService : AccessibilityService() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             runCatching { performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE) }
         }
+    }
+
+    // --- Screen capture (for magnification zones) -----------------------------
+    // Uses the accessibility service's own takeScreenshot capability (canTakeScreenshot=true), so
+    // there is NO MediaProjection "Start recording?" prompt and no recording notification. It is
+    // rate-limited by the framework (a too-soon call fails with an interval error), so we guard with
+    // a minimum interval and a single-in-flight flag and simply report null when we must skip.
+    private var lastShotAt = 0L
+    @Volatile private var shotInFlight = false
+
+    /**
+     * Grabs a one-off screenshot of the default display and returns a software ARGB_8888 [Bitmap]
+     * on the main thread, or null on failure / too-soon / unsupported (< API 30). The caller owns
+     * the returned bitmap.
+     */
+    fun captureScreen(minIntervalMs: Long = 300L, onResult: (Bitmap?) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) { onResult(null); return }
+        if (shotInFlight) { onResult(null); return }
+        val now = SystemClock.uptimeMillis()
+        if (now - lastShotAt < minIntervalMs) { onResult(null); return }
+        shotInFlight = true
+        lastShotAt = now
+        val done = { bmp: Bitmap? -> shotInFlight = false; onResult(bmp) }
+        val ok = runCatching {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    val bmp = runCatching {
+                        val hb = screenshot.hardwareBuffer
+                        val soft = Bitmap.wrapHardwareBuffer(hb, screenshot.colorSpace)
+                            ?.copy(Bitmap.Config.ARGB_8888, false)
+                        hb.close()
+                        soft
+                    }.getOrNull()
+                    done(bmp)
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    // Most commonly ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT; back off a touch.
+                    lastShotAt = SystemClock.uptimeMillis()
+                    done(null)
+                }
+            })
+            true
+        }.getOrDefault(false)
+        if (!ok) done(null)
     }
 
     companion object {
