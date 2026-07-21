@@ -492,11 +492,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
      */
     private fun requestMagnifyRefresh(delayMs: Long) {
         if (!magnifyActive || buttonsHidden) return
-        if (magnifyRefreshScheduled) {
-            // A capture is already pending; let it run. A trailing request re-arms after it fires via
-            // the callers, so we don't need to reschedule here.
-            return
-        }
+        // Debounce: always cancel any pending capture and reschedule. During a rapid tap burst each
+        // tap pushes the capture out, so we capture once after tapping settles instead of hitching
+        // mid-burst (a capture hides the source boxes and does per-zone bitmap work).
         magnifyRefreshScheduled = true
         handler.removeCallbacks(magnifyCaptureRunnable)
         handler.postDelayed(magnifyCaptureRunnable, delayMs)
@@ -660,6 +658,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 // Position so the drawn box (inset by pad) lands exactly on the source rect.
                 x = (src.left - padPx).toInt()
                 y = (src.top - padPx).toInt()
+                // Display mode: keep the window's occluding opacity below the tapjacking threshold
+                // (~0.8) so an injected magnify tap at the source point is NOT dropped and can take
+                // the fast, unserialised dispatch path (crucial for rapid alternating taps). The
+                // saturated dashed border stays clearly visible at this alpha. In edit mode the box
+                // is touchable and no tap is injected, so render it fully opaque for easy grabbing.
+                alpha = if (editMode) 1f else 0.6f
             }
             val entry = SourceBox(box, lp, kv.config)
             if (touchable) attachSourceBoxTouch(entry, kv)
@@ -947,12 +951,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             val lp = controlHubParams
             if (lp != null && hub.isAttachedToWindow && windowContains(lp, x, y)) covering += hub to lp
         }
-        // Source-box outlines sit right on a zone's source region — exactly where a magnify tap is
-        // injected. Even though they're non-touchable, the system clamps their occlusion to ~0.8,
-        // which trips the tapjacking guard and drops the injected tap. Dim them for the injection.
-        sourceBoxes.forEach { sb ->
-            if (sb.view.isAttachedToWindow && windowContains(sb.lp, x, y)) covering += sb.view as View to sb.lp
-        }
+        // Source boxes are intentionally NOT included: in display mode their window opacity is held
+        // below the tapjacking threshold (see refreshSourceBoxes), so they don't occlude an injected
+        // magnify tap. Excluding them lets magnify taps take the fast, unserialised path — essential
+        // for rapid alternating taps, which the slow occlusion dance would drop.
         return covering
     }
 
