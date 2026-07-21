@@ -97,6 +97,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // Hold duration for a pass-through long-press: comfortably beyond the system long-press timeout
     // so the app below reliably registers a long-press.
     private val LONG_PRESS_HOLD_MS = (ViewConfiguration.getLongPressTimeout() + 250).toLong()
+    // Delay before re-capturing after a pass-through tap, so the app below has time to visually react
+    // (ripple, state change, dialog) — a 0ms grab would snapshot the pre-reaction frame.
+    private val POST_TAP_REFRESH_MS = 220L
     // Zones start invisible and are revealed only once the first frame is applied, so their first
     // appearance is already populated (a clean fade-in, never a blank-then-fill blink).
     private var magnifyNeedsReveal = false
@@ -871,16 +874,17 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onKeyPressed(config: KeyConfig, fx: Float, fy: Float) {
         performTap(config, fx, fy)
-        // Refresh the zoom immediately after a tap so the result of the tap is reflected at once.
-        // (In live mode this also re-arms the continuous loop; in freeze-frame it's the only refresh.)
-        if (magnifyMode) requestMagnifyRefresh(0L)
+        // Refresh the zoom shortly after the tap — enough for the app below to visually react — so
+        // the result of the tap is reflected. (In live mode this also re-arms the continuous loop.)
+        if (magnifyMode) requestMagnifyRefresh(POST_TAP_REFRESH_MS)
     }
 
     override fun onKeyLongPressPassthrough(config: KeyConfig, fx: Float, fy: Float) {
         // Normal-mode long-press: dispatch a REAL long-press (a held gesture) at the same mapped
         // point a tap would use — the source point for a magnify zone, or the key's target/location.
         performTap(config, fx, fy, durationMs = LONG_PRESS_HOLD_MS)
-        if (magnifyMode) requestMagnifyRefresh(0L)
+        // Wait past the hold plus a short settle so the long-press reaction (menu/selection) is shown.
+        if (magnifyMode) requestMagnifyRefresh(LONG_PRESS_HOLD_MS + POST_TAP_REFRESH_MS)
     }
 
     override fun onKeyLongPressed(view: OverlayKeyView, config: KeyConfig) {
