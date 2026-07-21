@@ -40,6 +40,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -2762,6 +2763,121 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
         buildSwatches(binding.bgColorRow, draft.backgroundColor) { draft.backgroundColor = it; preview() }
         buildSwatches(binding.textColorRow, draft.textColor) { draft.textColor = it; preview() }
+
+        // --- Numeric pixel dimensions: the magnify zone (click/display area) and, in magnify mode,
+        // its source region. The source is aspect-locked to the zone, so typing a source dimension
+        // just sets the zoom (source = zone / zoom); both source fields therefore describe the same
+        // zoom and update together. All values are in the natural (portrait) pixel frame, matching
+        // how zones are stored and corner-resized.
+        run {
+            val controls = binding.root.getChildAt(0) as? LinearLayout ?: return@run
+            val (dsw, dsh) = screenSize()
+            val maxDim = maxOf(dsw, dsh)
+            val minZonePx = (64 * density).toInt()
+            var syncing = false
+
+            fun sectionLabel(text: String) = TextView(this).apply {
+                this.text = text
+                setTextColor(0xFFE0E0E0.toInt())
+                setPadding(0, dp(14), 0, dp(2))
+            }
+            fun numField(initial: Int) = EditText(this).apply {
+                setText(initial.toString())
+                inputType = InputType.TYPE_CLASS_NUMBER
+                setTextColor(0xFFFFFFFF.toInt())
+                setHintTextColor(0xFF888888.toInt())
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            }
+            fun caption(text: String) = TextView(this).apply {
+                this.text = text
+                setTextColor(0xFFAAAAAA.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            }
+            fun col(cap: String, field: EditText) = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginEnd = dp(8) }
+                addView(caption(cap))
+                addView(field)
+            }
+            fun row(a: View, b: View) = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(a); addView(b)
+            }
+            // Commit a field's value on IME "Done" or when it loses focus, so mid-typing digits are
+            // never clamped (e.g. typing "50" isn't snapped while "5" is on screen).
+            fun commitOnDone(field: EditText, apply: (Int) -> Unit) {
+                val run = { field.text.toString().toIntOrNull()?.let { apply(it) } }
+                field.setOnEditorActionListener { _, id, _ ->
+                    if (id == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { run(); field.clearFocus(); true } else false
+                }
+                field.setOnFocusChangeListener { _, has -> if (!has) run() }
+            }
+
+            val zoneW = numField(draft.width)
+            val zoneH = numField(draft.height)
+            val srcW = numField(((draft.width / draft.zoom) + 0.5f).toInt())
+            val srcH = numField(((draft.height / draft.zoom) + 0.5f).toInt())
+
+            fun syncFields() {
+                syncing = true
+                zoneW.setText(draft.width.toString())
+                zoneH.setText(draft.height.toString())
+                srcW.setText(((draft.width / draft.zoom) + 0.5f).toInt().toString())
+                srcH.setText(((draft.height / draft.zoom) + 0.5f).toInt().toString())
+                syncing = false
+            }
+
+            // Apply the draft's zone size to the live key and re-lay-out its window + source box.
+            fun applyZoneSize() {
+                keyView?.let { kv ->
+                    kv.config.width = draft.width
+                    kv.config.height = draft.height
+                    kv.reapplyGeometry()
+                    kv.applyConfig()
+                }
+                refreshSourceBoxes()
+                requestMagnifyRefresh(0L)
+                refreshSample()
+            }
+
+            // Apply the draft's zoom to the live key + source box.
+            fun applyZoom() {
+                keyView?.config?.zoom = draft.zoom
+                refreshSourceBoxes()
+                requestMagnifyRefresh(0L)
+            }
+
+            commitOnDone(zoneW) {
+                if (syncing) return@commitOnDone
+                draft.width = it.coerceIn(minZonePx, maxDim)
+                applyZoneSize(); syncFields()
+            }
+            commitOnDone(zoneH) {
+                if (syncing) return@commitOnDone
+                draft.height = it.coerceIn(minZonePx, maxDim)
+                applyZoneSize(); syncFields()
+            }
+            commitOnDone(srcW) {
+                if (syncing) return@commitOnDone
+                val v = it.coerceAtLeast(1)
+                draft.zoom = (draft.width.toFloat() / v).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                applyZoom(); syncFields()
+            }
+            commitOnDone(srcH) {
+                if (syncing) return@commitOnDone
+                val v = it.coerceAtLeast(1)
+                draft.zoom = (draft.height.toFloat() / v).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                applyZoom(); syncFields()
+            }
+
+            controls.addView(sectionLabel(if (magnifyMode) "Magnify zone size (px)" else "Button size (px)"))
+            controls.addView(row(col("Width", zoneW), col("Height", zoneH)))
+            if (magnifyMode) {
+                controls.addView(sectionLabel("Source region size (px)"))
+                controls.addView(row(col("Width", srcW), col("Height", srcH)))
+            }
+        }
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
