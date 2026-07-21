@@ -18,6 +18,7 @@ import android.os.VibratorManager
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
@@ -49,6 +50,10 @@ class OverlayKeyView(
         /** Normal-mode long-press: pass a real long-press through to the mapped point (fx/fy of body). */
         fun onKeyLongPressPassthrough(config: KeyConfig, fx: Float, fy: Float)
         fun onMoveBlockedWhileLocked()
+        /** Pinch on a magnify zone: multiply its zoom by [factor] (the service clamps it). Live only. */
+        fun onKeyZoomBy(view: OverlayKeyView, config: KeyConfig, factor: Float)
+        /** Pinch ended: persist the zone's new zoom and refresh its source outline. */
+        fun onKeyZoomCommit(view: OverlayKeyView, config: KeyConfig)
     }
 
     var listener: Listener? = null
@@ -395,12 +400,54 @@ class OverlayKeyView(
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
     private var longPressed = false
 
+    // Pinch-to-zoom (magnify zones only): two fingers on a zone adjust its zoom. `scaling` is true
+    // while a pinch is actively in progress; `pinchLatched` stays true for the rest of the touch
+    // sequence so the leftover finger can't move/tap the zone after the pinch.
+    private var scaling = false
+    private var pinchLatched = false
+    private val scaleDetector by lazy {
+        ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(d: ScaleGestureDetector): Boolean {
+                if (!magnifyMode) return false
+                scaling = true
+                pinchLatched = true
+                clearLongPress()
+                return true
+            }
+
+            override fun onScale(d: ScaleGestureDetector): Boolean {
+                if (!magnifyMode) return false
+                listener?.onKeyZoomBy(this@OverlayKeyView, config, d.scaleFactor)
+                return true
+            }
+
+            override fun onScaleEnd(d: ScaleGestureDetector) {
+                scaling = false
+                if (magnifyMode) listener?.onKeyZoomCommit(this@OverlayKeyView, config)
+            }
+        })
+    }
+
     private fun setupBodyTouch() {
         body.setOnTouchListener { _, event ->
             // Ignore stray events after detach (e.g. profile switched mid-drag) so a released
             // drag can't persist the old key's geometry into the newly-active profile.
             if (!isAttachedToWindow) return@setOnTouchListener false
             val lp = params ?: return@setOnTouchListener false
+            // A pinch on a magnify zone adjusts its zoom; it overrides move/tap/long-press. Feed the
+            // detector every event and, once a pinch has started, swallow the rest of the sequence.
+            if (magnifyMode) scaleDetector.onTouchEvent(event)
+            val masked = event.actionMasked
+            if (masked == MotionEvent.ACTION_DOWN) pinchLatched = false
+            if (scaling || pinchLatched) {
+                clearLongPress()
+                if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
+                    pinchLatched = false
+                    moved = false
+                    longPressed = false
+                }
+                return@setOnTouchListener true
+            }
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     downRawX = event.rawX
@@ -550,15 +597,22 @@ class OverlayKeyView(
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    // The window is grown by [edgePadPx]; at 90/270 the on-screen width maps to
+                    // config.height and on-screen height to config.width (see applyWindowGeometry),
+                    // so write the drag to the axis that will actually render — otherwise the size
+                    // "jumps" on the next reapplyGeometry (rotation, or an add/duplicate reload).
+                    val turned = quarterTurned()
+                    val startHoriz = if (turned) resizeStartH else resizeStartW
+                    val startVert = if (turned) resizeStartW else resizeStartH
                     if (changeW) {
-                        val w = max(minSizePx, resizeStartW + (event.rawX - resizeDownX).toInt())
-                        config.width = w
-                        lp.width = w + 2 * edgePadPx
+                        val horiz = max(minSizePx, startHoriz + (event.rawX - resizeDownX).toInt())
+                        if (turned) config.height = horiz else config.width = horiz
+                        lp.width = horiz + 2 * edgePadPx
                     }
                     if (changeH) {
-                        val h = max(minSizePx, resizeStartH + (event.rawY - resizeDownY).toInt())
-                        config.height = h
-                        lp.height = h + 2 * edgePadPx
+                        val vert = max(minSizePx, startVert + (event.rawY - resizeDownY).toInt())
+                        if (turned) config.width = vert else config.height = vert
+                        lp.height = vert + 2 * edgePadPx
                     }
                     runCatching { wm?.updateViewLayout(this, lp) }
                     true

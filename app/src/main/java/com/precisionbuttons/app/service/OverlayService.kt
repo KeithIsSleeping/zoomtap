@@ -94,7 +94,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var magnifyRefreshScheduled = false
     // Zoom bounds for a magnify zone (source = zone / zoom). Also bound the source-box resize.
     private val MIN_ZOOM = 1.2f
-    private val MAX_ZOOM = 8f
+    private val MAX_ZOOM = 16f
     // Hold duration for a pass-through long-press: comfortably beyond the system long-press timeout
     // so the app below reliably registers a long-press.
     private val LONG_PRESS_HOLD_MS = (ViewConfiguration.getLongPressTimeout() + 250).toLong()
@@ -1031,6 +1031,31 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onMoveBlockedWhileLocked() {
         Toast.makeText(this, "Buttons locked \u2014 unlock from the hub menu to move them", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onKeyZoomBy(view: OverlayKeyView, config: KeyConfig, factor: Float) {
+        if (!view.magnifyMode) return
+        val newZoom = (config.zoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        if (newZoom == config.zoom) return
+        // Update the live view's config so the next crop uses it. Live frames re-crop every frame, so
+        // the zoom is responsive; we avoid persisting or rebuilding the source-box window per event
+        // (that happens once on commit) to keep the pinch smooth.
+        config.zoom = newZoom
+        if (!liveActive) requestMagnifyRefresh(0L)
+    }
+
+    override fun onKeyZoomCommit(view: OverlayKeyView, config: KeyConfig) {
+        if (!view.magnifyMode) return
+        // Persist the pinched zoom and rebuild the paired source outline at its new size, once.
+        val list = KeyStore.load(this)
+        list.firstOrNull { it.id == config.id }?.let {
+            it.zoom = config.zoom
+            KeyStore.save(this, list)
+        }
+        if (magnifyMode) {
+            refreshSourceBoxes()
+            requestMagnifyRefresh(0L)
+        }
     }
 
     /**
