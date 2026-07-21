@@ -101,6 +101,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // appearance is already populated (a clean fade-in, never a blank-then-fill blink).
     private var magnifyNeedsReveal = false
     private val magnifyCaptureRunnable = Runnable { captureMagnifyOnce() }
+    // Continuous "live-ish" refresh: when on, each completed capture immediately schedules the next,
+    // so zones update as fast as the screenshot rate limiter allows instead of only on discrete
+    // events. Off = the event-driven freeze-frame model. NOTE: measured on a Pixel 10, the framework
+    // screenshot floor is ~500ms, so this tops out near ~2 fps — smoother than event-driven, but not
+    // video. True live video needs MediaProjection.
+    private var magnifyLive = true
+    // Target gap between continuous captures; set just above the measured framework floor so each
+    // scheduled attempt actually lands (rather than being rejected as "too soon" and doubling).
+    private val liveIntervalMs = 500L
     // While a capture is in flight the specific overlay windows a source sits under are momentarily
     // hidden so the screenshot contains only the real screen there (never our zones), preventing the
     // loupe from magnifying our own UI. A failsafe restores them if a capture callback never arrives.
@@ -516,26 +525,34 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val svc = KeyAccessibilityService.instance
         val active = magnifyMode && !buttonsHidden && svc != null && keyViews.any { it.magnifyMode }
         if (!active) { revealMagnifyZones(); return }
-        // Hide the source outlines (they sit right on the region we capture, so their dashed border
-        // and resize handle must never be baked into a zone image) plus only the specific overlay
-        // windows a source region sits under (a zone or the hub). This applies in edit mode too:
-        // edit-mode captures fire only on drag-end, so hiding the source boxes for that one shot just
-        // blinks them briefly instead of capturing their chrome. Everything else stays put.
-        val toHide = overlappedOverlayViews() + sourceBoxes.map { it.view }
+        // Hide only what would otherwise bake into a zone: overlay windows a source sits under, plus
+        // source boxes ONLY in edit mode (there they draw a fill + resize handle over the crop). In
+        // normal mode the source outline is drawn in the padding ring, outside the crop, so nothing
+        // needs hiding — which is what lets continuous refresh run without strobing the source boxes.
+        val toHide = overlappedOverlayViews() + if (editMode) sourceBoxes.map { it.view } else emptyList()
         val hideForClean = toHide.isNotEmpty()
         if (hideForClean) applyCaptureHidden(toHide)
-        // Let the compositor present the hidden frame (~2 frames) before grabbing the shot.
+        val reschedule = {
+            if (magnifyLive && magnifyActive && !buttonsHidden && !editMode) {
+                magnifyRefreshScheduled = true
+                handler.removeCallbacks(magnifyCaptureRunnable)
+                handler.postDelayed(magnifyCaptureRunnable, liveIntervalMs)
+            }
+        }
+        // Let the compositor present a hidden frame before grabbing the shot; when nothing is hidden
+        // (the common continuous case) capture immediately.
         handler.postDelayed({
             if (!magnifyActive) { restoreCaptureHidden(); revealMagnifyZones(); return@postDelayed }
-            svc!!.captureScreen(minIntervalMs = 120L) { bmp ->
+            svc!!.captureScreen(minIntervalMs = 450L) { bmp ->
                 restoreCaptureHidden()
                 if (bmp != null) {
                     runCatching { applyMagnifyFrame(bmp) }
                     bmp.recycle()
                 }
                 revealMagnifyZones()
+                reschedule()
             }
-        }, if (hideForClean) 33L else 16L)
+        }, if (hideForClean) 33L else 0L)
     }
 
     /** Reveals the zones once the first held frame is in place (a clean fade-in, never a blank flash). */
@@ -854,17 +871,16 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onKeyPressed(config: KeyConfig, fx: Float, fy: Float) {
         performTap(config, fx, fy)
-        // Freeze-frame liveness: a short beat after the tap, re-capture once so the held image
-        // reflects whatever the tap changed. Between taps there is no capture at all, so aiming is
-        // perfectly steady.
-        if (magnifyMode) requestMagnifyRefresh(320L)
+        // Refresh the zoom immediately after a tap so the result of the tap is reflected at once.
+        // (In live mode this also re-arms the continuous loop; in freeze-frame it's the only refresh.)
+        if (magnifyMode) requestMagnifyRefresh(0L)
     }
 
     override fun onKeyLongPressPassthrough(config: KeyConfig, fx: Float, fy: Float) {
         // Normal-mode long-press: dispatch a REAL long-press (a held gesture) at the same mapped
         // point a tap would use — the source point for a magnify zone, or the key's target/location.
         performTap(config, fx, fy, durationMs = LONG_PRESS_HOLD_MS)
-        if (magnifyMode) requestMagnifyRefresh(320L)
+        if (magnifyMode) requestMagnifyRefresh(0L)
     }
 
     override fun onKeyLongPressed(view: OverlayKeyView, config: KeyConfig) {

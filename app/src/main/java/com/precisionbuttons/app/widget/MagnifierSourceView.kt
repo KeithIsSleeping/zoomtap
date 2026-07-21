@@ -40,7 +40,7 @@ class MagnifierSourceView(
 
     /** Radius of the square corner hit area, sized from the current box (service hit-tests via it). */
     fun handleRadius(): Float {
-        val r = boxRect()
+        val r = cropRect()
         val minInner = minOf(r.width(), r.height()).coerceAtLeast(0f)
         return (minInner * 0.32f).coerceIn(minHandle, maxHandle)
     }
@@ -63,25 +63,40 @@ class MagnifierSourceView(
     }
     private val cornerRadius = 8f * density
 
-    private fun boxRect(): RectF = RectF(pad, pad, width - pad, height - pad)
+    /** The inner rectangle that exactly matches the captured source region (window inset by [pad]). */
+    private fun cropRect(): RectF = RectF(pad, pad, width - pad, height - pad)
+
+    /**
+     * The rectangle the outline is drawn on: pushed OUT into the padding ring (a fraction of [pad]
+     * beyond the crop rect) so no outline pixels ever fall inside the captured region. This lets a
+     * screenshot of the source region come back clean without hiding the box each frame, which is
+     * what makes fast/continuous refresh flicker-free.
+     */
+    private fun outlineRect(): RectF {
+        val o = pad * 0.45f
+        return RectF(o, o, width - o, height - o)
+    }
 
     /** True if a local point falls in the bottom-right resize handle (only meaningful while editing). */
     fun inResizeHandle(x: Float, y: Float): Boolean {
         if (!editing) return false
-        val r = boxRect()
+        val r = outlineRect()
         val hr = handleRadius()
         return x >= r.right - hr && x <= r.right + hr &&
             y >= r.bottom - hr && y <= r.bottom + hr
     }
 
     override fun onDraw(canvas: Canvas) {
-        val r = boxRect()
+        val r = outlineRect()
         val c = color or 0xFF000000.toInt()
-        // Faint tint of the pair colour so the region reads even over busy content, plus a solid
-        // outline in the pair colour.
-        fillPaint.color = (c and 0x00FFFFFF) or (0x22 shl 24)
+        // The outline sits in the padding ring, OUTSIDE the captured crop rect, so nothing we draw
+        // bleeds into the zoomed image (and no per-frame hide is needed). While editing, a faint
+        // tint helps read a small source region; skip it otherwise so busy content stays clear.
         strokePaint.color = c
-        canvas.drawRoundRect(r, cornerRadius, cornerRadius, fillPaint)
+        if (editing) {
+            fillPaint.color = (c and 0x00FFFFFF) or (0x22 shl 24)
+            canvas.drawRoundRect(cropRect(), cornerRadius, cornerRadius, fillPaint)
+        }
         canvas.drawRoundRect(r, cornerRadius, cornerRadius, strokePaint)
 
         if (!editing) return
