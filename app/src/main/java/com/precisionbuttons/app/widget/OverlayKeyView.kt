@@ -223,8 +223,13 @@ class OverlayKeyView(
         bodyBg.setColor(config.backgroundColor or 0xFF000000.toInt())
         bodyBg.cornerRadius = config.cornerRadius * density
         if (editMode) bodyBg.setStroke((2 * density).toInt(), 0xFFFFFFFF.toInt())
-        else if (magnifyMode) bodyBg.setStroke((1.5f * density).toInt(), 0xFF00E5FF.toInt())
-        else bodyBg.setStroke(0, 0)
+        else if (magnifyMode) {
+            // Match the source box: a thick border in the zone's pair colour (an explicit
+            // targetColor, or the auto-assigned backgroundColor) so it's obvious which source feeds
+            // this zone.
+            val pair = (if (config.targetColor != 0) config.targetColor else config.backgroundColor) or 0xFF000000.toInt()
+            bodyBg.setStroke((3 * density).toInt(), pair)
+        } else bodyBg.setStroke(0, 0)
         // Magnify zones render an opaque image, so keep the body fully opaque regardless of the
         // per-key opacity slider (which governs a plain button's translucency).
         body.alpha = if (magnifyMode) 1f else (config.opacity.coerceIn(15, 100)) / 100f

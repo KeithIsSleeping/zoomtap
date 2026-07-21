@@ -57,6 +57,7 @@ import com.precisionbuttons.app.databinding.DialogKeyEditorBinding
 import com.precisionbuttons.app.model.KeyConfig
 import com.precisionbuttons.app.model.Profile
 import com.precisionbuttons.app.widget.OverlayKeyView
+import com.precisionbuttons.app.widget.MagnifierSourceView
 import com.precisionbuttons.app.widget.TargetCrosshairView
 import java.util.UUID
 import kotlin.math.abs
@@ -88,6 +89,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var magnifyMode = false
     private var magnifyActive = false
     private var magnifyRefreshScheduled = false
+    // Zoom bounds for a magnify zone (source = zone / zoom). Also bound the source-box resize.
+    private val MIN_ZOOM = 1.2f
+    private val MAX_ZOOM = 8f
     // Zones start invisible and are revealed only once the first frame is applied, so their first
     // appearance is already populated (a clean fade-in, never a blank-then-fill blink).
     private var magnifyNeedsReveal = false
@@ -140,6 +144,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     private val targetMarkers = mutableListOf<TargetMarker>()
     private val viewMarkers = mutableListOf<ViewMarker>()
+    // One colored source-region outline per magnify zone (see MagnifierSourceView). Shown whenever
+    // magnify mode is on; draggable/resizable only while editing.
+    private val sourceBoxes = mutableListOf<SourceBox>()
     private var keyMenu: View? = null
     private var customizePanel: View? = null
     private var nameDialog: View? = null
@@ -163,6 +170,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val config: KeyConfig
     )
 
+    private class SourceBox(
+        val view: MagnifierSourceView,
+        val lp: WindowManager.LayoutParams,
+        val config: KeyConfig
+    )
+
     private class DimmedWindow(
         val view: View,
         val lp: WindowManager.LayoutParams,
@@ -179,6 +192,17 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var markerLongPressed = false
     private var lockNotified = false
     private var markerLongPressRunnable: Runnable? = null
+
+    // Source-box (magnify) drag/resize state.
+    private var activeSourceBox: SourceBox? = null
+    private var sbDownX = 0f
+    private var sbDownY = 0f
+    private var sbStartX = 0
+    private var sbStartY = 0
+    private var sbStartW = 0
+    private var sbStartH = 0
+    private var sbResizing = false
+    private var sbMoved = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -274,7 +298,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         repositionViewMarkers()
         repositionControlHub()
         if (editMode) refreshTargetMarkers()
-        // Zones moved with the rotation, so the held magnified frame is now stale — re-capture once.
+        // Zones moved with the rotation, so the held magnified frame and source outlines are now
+        // stale — reposition the source boxes and re-capture once.
+        refreshSourceBoxes()
         requestMagnifyRefresh(180L)
     }
 
@@ -315,6 +341,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         compositeScrim = null
         removeTargetMarkers()
         removeViewMarkers()
+        removeSourceBoxes()
         removeControlHub()
         removeAllKeyViews()
         dismissScrim?.let { runCatching { wm.removeView(it) } }
@@ -440,6 +467,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun startMagnify() {
         magnifyActive = true
         magnifyNeedsReveal = true
+        refreshSourceBoxes()
         // Zones were added invisible (see addKeyView); reveal happens after the first frame lands.
         requestMagnifyRefresh(0L)
     }
@@ -451,6 +479,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         handler.removeCallbacks(magnifyCaptureRunnable)
         handler.removeCallbacks(captureRestoreFailsafe)
         restoreCaptureHidden()
+        removeSourceBoxes()
         // Leaving magnify mode: zones become plain buttons, so make sure they're visible and drop any
         // held image.
         keyViews.forEach { it.visibility = View.VISIBLE; it.setMagnified(null) }
@@ -484,9 +513,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val svc = KeyAccessibilityService.instance
         val active = magnifyMode && !buttonsHidden && svc != null && keyViews.any { it.magnifyMode }
         if (!active) { revealMagnifyZones(); return }
-        // Hide only the specific overlay windows a source region sits under (a zone or the hub). When
-        // nothing overlaps, we hide nothing and the capture is already clean. Never hide while editing.
-        val toHide = if (editMode) emptyList() else overlappedOverlayViews()
+        // Hide the source outlines (they sit right on the region we capture) plus only the specific
+        // overlay windows a source region sits under (a zone or the hub). Everything else stays put,
+        // so non-overlapping layouts show no movement beyond the source outlines vanishing for a beat.
+        val toHide = if (editMode) emptyList()
+            else overlappedOverlayViews() + sourceBoxes.map { it.view }
         val hideForClean = toHide.isNotEmpty()
         if (hideForClean) applyCaptureHidden(toHide)
         // Let the compositor present the hidden frame (~2 frames) before grabbing the shot.
@@ -589,6 +620,136 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         return android.graphics.RectF(slx, sty, slx + srcWs, sty + srcHs)
     }
 
+    // --- Source boxes: the colored source-region outlines paired with each magnify zone ----------
+
+    /** The pair colour of a zone: an explicit [KeyConfig.targetColor], or its auto-assigned bg colour. */
+    private fun pairColor(config: KeyConfig): Int =
+        (if (config.targetColor != 0) config.targetColor else config.backgroundColor) or 0xFF000000.toInt()
+
+    private fun removeSourceBoxes() {
+        sourceBoxes.forEach { runCatching { wm.removeView(it.view) } }
+        sourceBoxes.clear()
+    }
+
+    /**
+     * Rebuilds the colored source-region outlines, one per magnify zone. Shown whenever magnify mode
+     * is on and the buttons aren't hidden. Each box sits exactly on the zone's source rect (screen
+     * space); while editing it is touchable (drag to move the source, corner-drag to change zoom),
+     * otherwise it's a display-only outline that taps pass straight through.
+     */
+    private fun refreshSourceBoxes() {
+        removeSourceBoxes()
+        if (!magnifyMode || buttonsHidden) return
+        val (sw, sh) = screenSize()
+        val padPx = 14 * resources.displayMetrics.density
+        keyViews.forEach { kv ->
+            if (!kv.magnifyMode) return@forEach
+            val src = magSourceRectFor(kv, sw, sh) ?: return@forEach
+            val box = MagnifierSourceView(this, pairColor(kv.config), kv.config.label, padPx)
+            box.editing = editMode
+            val w = (src.width() + 2 * padPx).toInt()
+            val h = (src.height() + 2 * padPx).toInt()
+            val touchable = editMode && !profileLocked
+            var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            if (!touchable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            val lp = WindowManager.LayoutParams(w, h, overlayType(), flags, PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.TOP or Gravity.LEFT
+                // Position so the drawn box (inset by pad) lands exactly on the source rect.
+                x = (src.left - padPx).toInt()
+                y = (src.top - padPx).toInt()
+            }
+            val entry = SourceBox(box, lp, kv.config)
+            if (touchable) attachSourceBoxTouch(entry, kv)
+            sourceBoxes.add(entry)
+            runCatching { wm.addView(box, lp) }
+        }
+    }
+
+    /** Wires drag (move source) and corner-resize (change zoom) for an editable source box. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachSourceBoxTouch(box: SourceBox, zone: OverlayKeyView) {
+        val density = resources.displayMetrics.density
+        val slop = 8 * density
+        val padPx = 14 * density
+        box.view.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    activeSourceBox = box
+                    sbDownX = event.rawX; sbDownY = event.rawY
+                    sbStartX = box.lp.x; sbStartY = box.lp.y
+                    sbStartW = box.lp.width; sbStartH = box.lp.height
+                    sbResizing = box.view.inResizeHandle(event.x, event.y)
+                    sbMoved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (activeSourceBox !== box) return@setOnTouchListener true
+                    val dx = event.rawX - sbDownX
+                    val dy = event.rawY - sbDownY
+                    if (abs(dx) > slop || abs(dy) > slop) sbMoved = true
+                    if (profileLocked) {
+                        if (!lockNotified) { lockNotified = true; onMoveBlockedWhileLocked() }
+                        return@setOnTouchListener true
+                    }
+                    if (sbResizing) {
+                        // Resize keeps the zone's aspect ratio: derive a new box width from the drag,
+                        // clamp to a sane zoom range, and set height to match the zone's shape.
+                        val zoneRect = zone.bodyScreenRect()
+                        val aspect = if (zoneRect.height() != 0) zoneRect.width().toFloat() / zoneRect.height() else 1f
+                        val minBoxW = (zoneRect.width() / MAX_ZOOM) + 2 * padPx
+                        val maxBoxW = (zoneRect.width() / MIN_ZOOM) + 2 * padPx
+                        val newW = (sbStartW + dx).coerceIn(minBoxW, maxBoxW)
+                        val innerW = newW - 2 * padPx
+                        val innerH = innerW / aspect
+                        box.lp.width = newW.toInt()
+                        box.lp.height = (innerH + 2 * padPx).toInt()
+                        runCatching { wm.updateViewLayout(box.view, box.lp) }
+                    } else if (sbMoved) {
+                        box.lp.x = sbStartX + dx.toInt()
+                        box.lp.y = sbStartY + dy.toInt()
+                        runCatching { wm.updateViewLayout(box.view, box.lp) }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (activeSourceBox === box && sbMoved && !profileLocked) {
+                        commitSourceBox(box, zone, padPx)
+                    }
+                    activeSourceBox = null
+                    lockNotified = false
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    /** Persists a source box's new position (target centre) and size (zoom) back to its zone config. */
+    private fun commitSourceBox(box: SourceBox, zone: OverlayKeyView, padPx: Float) {
+        val innerLeft = box.lp.x + padPx
+        val innerTop = box.lp.y + padPx
+        val innerW = box.lp.width - 2 * padPx
+        val innerH = box.lp.height - 2 * padPx
+        val centerXs = (innerLeft + innerW / 2f).toInt()
+        val centerYs = (innerTop + innerH / 2f).toInt()
+        val (nx, ny) = screenToNatural(centerXs, centerYs)
+        val list = KeyStore.load(this)
+        val cfg = list.firstOrNull { it.id == box.config.id } ?: return
+        cfg.targetX = nx
+        cfg.targetY = ny
+        // Zoom is defined by how much smaller the source is than the zone (screen space).
+        val zoneW = zone.bodyScreenRect().width().toFloat()
+        if (innerW > 0f) cfg.zoom = (zoneW / innerW).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        KeyStore.save(this, list)
+        // Reflect the change on the live zone config too, so the held frame + tap map use it at once.
+        zone.config.targetX = nx
+        zone.config.targetY = ny
+        zone.config.zoom = cfg.zoom
+        requestMagnifyRefresh(0L)
+    }
+
     /** Crops each magnify zone's source region out of [full] and pushes the zoomed result in. */
     private fun applyMagnifyFrame(full: Bitmap) {
         if (full.width <= 0 || full.height <= 0) return
@@ -626,6 +787,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onConfigChanged(view: OverlayKeyView, config: KeyConfig) {
         KeyStore.upsert(this, config)
+        // The zone moved/resized: its source region (size depends on the zone) shifted, so update the
+        // paired source box and re-grab the held frame.
+        if (magnifyMode) {
+            refreshSourceBoxes()
+            requestMagnifyRefresh(60L)
+        }
     }
 
     /**
@@ -962,6 +1129,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         updateDismissScrim()
         refreshTargetMarkers()
         refreshViewMarkers()
+        refreshSourceBoxes()
         refreshControlHub()
         updateNotification()
         if (enabled && !wasEnabled) {
@@ -984,6 +1152,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         if (hidden) {
             removeAllKeyViews()
             removeViewMarkers()
+            removeSourceBoxes()
         } else {
             reloadKeys()
             refreshViewMarkers()
@@ -1058,6 +1227,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
         keyViews.forEach { kv -> kv.params?.let { collect(kv, it) } }
         viewMarkers.forEach { collect(it.view, it.lp) }
+        sourceBoxes.forEach { collect(it.view, it.lp) }
 
         hideAnimating = true
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -1178,6 +1348,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun refreshTargetMarkers() {
         removeTargetMarkers()
         if (!editMode) return
+        // Magnify zones use draggable/resizable source boxes instead of crosshair targets.
+        if (magnifyMode) return
         keyViews.forEach { addTargetMarker(it) }
     }
 
