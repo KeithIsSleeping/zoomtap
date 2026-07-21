@@ -1,8 +1,11 @@
 package com.precisionbuttons.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.SpannableStringBuilder
@@ -66,6 +69,26 @@ class MainActivity : AppCompatActivity() {
             }
             InstallStatus.INSTALLED -> hideUpdateUi()
             else -> {}
+        }
+    }
+
+    // Android 13+ requires the POST_NOTIFICATIONS runtime permission before the foreground-service
+    // notification (with its Stop/Edit/Hide controls) will show in the shade. Without it the service
+    // still runs — so the screen-capture indicator appears — but pulling down reveals nothing.
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        // If granted while the overlay is already up, re-post so the notification appears now.
+        if (granted && OverlayService.isRunning) OverlayService.refresh(this)
+        if (!granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            // Permanently denied: point the user at the one toggle that re-enables the controls.
+            Toast.makeText(
+                this,
+                "Enable notifications for Precision Buttons to see the overlay controls",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -437,9 +460,23 @@ class MainActivity : AppCompatActivity() {
         if (OverlayService.isRunning) {
             OverlayService.stop(this)
         } else {
+            ensureNotificationPermission()
             OverlayService.start(this)
         }
         binding.serviceButton.postDelayed({ refreshUi() }, 300)
+    }
+
+    /**
+     * Requests POST_NOTIFICATIONS (Android 13+) if not already granted, so the overlay's
+     * foreground-service notification and its Stop/Edit/Hide controls are visible in the shade.
+     * The overlay runs regardless of the outcome; this only affects whether the controls appear.
+     */
+    private fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     private fun refreshServiceIfRunning() {
