@@ -20,7 +20,6 @@ object KeyStore {
     private const val KEY_HUB_X = "hub_x"
     private const val KEY_HUB_Y = "hub_y"
     private const val KEY_HAPTICS = "haptics_enabled"
-    private const val KEY_LONGPRESS_EDIT = "longpress_edit_enabled"
     private const val KEY_HIDE_ON_HOME = "hide_on_home_enabled"
     private const val KEY_MAGNIFY_MODE = "magnify_mode_enabled"
     private const val KEY_MAGNIFY_REFRESH_MS = "magnify_refresh_ms"
@@ -208,19 +207,6 @@ object KeyStore {
 
     fun setHapticsEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_HAPTICS, enabled).apply()
-    }
-
-    /**
-     * Whether long-pressing a button in normal mode enters edit mode (default off). When off, a held
-     * button just fires its tap on release, so a long press during use can't jump into edit mode.
-     * Edit mode is still reachable from the app or the hub menu. Long-press always works while
-     * already in edit mode (to reopen a button's menu), regardless of this setting.
-     */
-    fun isLongPressEditEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_LONGPRESS_EDIT, false)
-
-    fun setLongPressEditEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_LONGPRESS_EDIT, enabled).apply()
     }
 
     /**

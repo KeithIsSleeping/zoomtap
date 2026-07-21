@@ -34,11 +34,6 @@ class SettingsActivity : AppCompatActivity() {
             KeyStore.setHapticsEnabled(this, checked)
         }
 
-        binding.longPressEditSwitch.isChecked = KeyStore.isLongPressEditEnabled(this)
-        binding.longPressEditSwitch.setOnCheckedChangeListener { _, checked ->
-            KeyStore.setLongPressEditEnabled(this, checked)
-        }
-
         binding.hideOnHomeSwitch.isChecked = KeyStore.isHideOnHomeEnabled(this)
         binding.hideOnHomeSwitch.setOnCheckedChangeListener { _, checked ->
             KeyStore.setHideOnHomeEnabled(this, checked)

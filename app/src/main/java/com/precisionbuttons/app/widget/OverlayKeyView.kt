@@ -46,6 +46,8 @@ class OverlayKeyView(
         fun onConfigChanged(view: OverlayKeyView, config: KeyConfig)
         fun onKeyPressed(config: KeyConfig, fx: Float, fy: Float)
         fun onKeyLongPressed(view: OverlayKeyView, config: KeyConfig)
+        /** Normal-mode long-press: pass a real long-press through to the mapped point (fx/fy of body). */
+        fun onKeyLongPressPassthrough(config: KeyConfig, fx: Float, fy: Float)
         fun onMoveBlockedWhileLocked()
     }
 
@@ -356,6 +358,10 @@ class OverlayKeyView(
     private var startY = 0
     private var moved = false
     private var lockNotified = false
+    // Touch position within the body (as a fraction) at ACTION_DOWN, so a long-press that fires from
+    // a scheduled runnable can pass through to the matching point (esp. a magnify zone's source).
+    private var downFx = 0.5f
+    private var downFy = 0.5f
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
     private var longPressRunnable: Runnable? = null
     private var longPressed = false
@@ -375,6 +381,8 @@ class OverlayKeyView(
                     moved = false
                     longPressed = false
                     lockNotified = false
+                    downFx = if (body.width > 0) (event.x / body.width).coerceIn(0f, 1f) else 0.5f
+                    downFy = if (body.height > 0) (event.y / body.height).coerceIn(0f, 1f) else 0.5f
                     scheduleLongPress()
                     true
                 }
@@ -447,25 +455,26 @@ class OverlayKeyView(
     }
 
     /**
-     * A press held in place (without dragging) opens the key's action menu. In normal mode this also
-     * enters edit mode (handled by the listener), so a long-press is the single gesture for "edit
-     * this button"; in edit mode it just reopens the menu. The release that follows is suppressed by
-     * [longPressed] so it never also fires a tap.
-     *
-     * The enter-edit-mode gesture is opt-in (KeyStore.isLongPressEditEnabled, default off): while not
-     * editing and with it disabled, no long-press is scheduled, so a held button behaves as a normal
-     * tap. In edit mode the long-press always works (reopening the menu is the core editing action).
+     * A press held in place (without dragging) behaves differently by mode:
+     *  - Edit mode: opens the key's action menu (the core editing action). Unchanged.
+     *  - Normal mode: passes a real long-press through to the mapped point (a magnify zone's source
+     *    point, or a plain key's tap target) — the long-press analogue of the tap pass-through. It
+     *    never enters edit mode or opens a menu in normal mode.
+     * The release that follows is suppressed by [longPressed] so it never also fires a tap.
      */
     private fun scheduleLongPress() {
         clearLongPress()
-        if (!editMode && !KeyStore.isLongPressEditEnabled(context)) return
         val r = Runnable {
             // Guard against firing after the view was detached (e.g. profile switch / rotation
-            // while the finger is still down), which would anchor a menu to a stale/zero position.
+            // while the finger is still down), which would act on a stale/zero position.
             if (!moved && isAttachedToWindow) {
                 longPressed = true
                 vibrate()
-                listener?.onKeyLongPressed(this, config)
+                if (editMode) {
+                    listener?.onKeyLongPressed(this, config)
+                } else {
+                    listener?.onKeyLongPressPassthrough(config, downFx, downFy)
+                }
             }
         }
         longPressRunnable = r

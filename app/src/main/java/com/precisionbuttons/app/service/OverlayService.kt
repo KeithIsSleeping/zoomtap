@@ -37,6 +37,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.OvershootInterpolator
@@ -93,6 +94,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // Zoom bounds for a magnify zone (source = zone / zoom). Also bound the source-box resize.
     private val MIN_ZOOM = 1.2f
     private val MAX_ZOOM = 8f
+    // Hold duration for a pass-through long-press: comfortably beyond the system long-press timeout
+    // so the app below reliably registers a long-press.
+    private val LONG_PRESS_HOLD_MS = (ViewConfiguration.getLongPressTimeout() + 250).toLong()
     // Zones start invisible and are revealed only once the first frame is applied, so their first
     // appearance is already populated (a clean fade-in, never a blank-then-fill blink).
     private var magnifyNeedsReveal = false
@@ -856,6 +860,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         if (magnifyMode) requestMagnifyRefresh(320L)
     }
 
+    override fun onKeyLongPressPassthrough(config: KeyConfig, fx: Float, fy: Float) {
+        // Normal-mode long-press: dispatch a REAL long-press (a held gesture) at the same mapped
+        // point a tap would use — the source point for a magnify zone, or the key's target/location.
+        performTap(config, fx, fy, durationMs = LONG_PRESS_HOLD_MS)
+        if (magnifyMode) requestMagnifyRefresh(320L)
+    }
+
     override fun onKeyLongPressed(view: OverlayKeyView, config: KeyConfig) {
         if (!editMode) setEditMode(true)
         showKeyMenu(view, config)
@@ -872,7 +883,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
      * synthetic tap passes under our own overlay windows, so any of ours sitting over the tap point
      * are briefly cleared first — else Android's tapjacking protection drops it before it lands.
      */
-    private fun performTap(config: KeyConfig, fx: Float = 0.5f, fy: Float = 0.5f) {
+    private fun performTap(config: KeyConfig, fx: Float = 0.5f, fy: Float = 0.5f, durationMs: Long = 40L) {
         val service = KeyAccessibilityService.instance
         if (service == null) {
             Toast.makeText(this, "Enable Precision Buttons accessibility in Settings", Toast.LENGTH_SHORT).show()
@@ -907,7 +918,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             // Nothing of ours covers the tap point (the common case for a recorded target, whose
             // live crosshair is non-touchable): dispatch immediately, with no occlusion dance and no
             // serialization, so rapid taps (incl. alternating between buttons) all land.
-            service.tap(cx, cy)
+            service.tap(cx, cy, durationMs)
             return
         }
         // An opaque/touchable window of ours sits over the tap point (e.g. tapping the button's own
@@ -919,7 +930,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         // The windows were just set to alpha 0 + non-touchable; wait one short beat for that change
         // to land before tapping, else the tapjacking guard drops it or the window swallows it.
         handler.postDelayed({
-            service.tap(cx, cy)
+            service.tap(cx, cy, durationMs)
             handler.postDelayed({
                 restoreOcclusion(dimmed)
                 injecting = false
