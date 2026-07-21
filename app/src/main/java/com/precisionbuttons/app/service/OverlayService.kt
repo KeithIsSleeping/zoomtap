@@ -513,11 +513,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val svc = KeyAccessibilityService.instance
         val active = magnifyMode && !buttonsHidden && svc != null && keyViews.any { it.magnifyMode }
         if (!active) { revealMagnifyZones(); return }
-        // Hide the source outlines (they sit right on the region we capture) plus only the specific
-        // overlay windows a source region sits under (a zone or the hub). Everything else stays put,
-        // so non-overlapping layouts show no movement beyond the source outlines vanishing for a beat.
-        val toHide = if (editMode) emptyList()
-            else overlappedOverlayViews() + sourceBoxes.map { it.view }
+        // Hide the source outlines (they sit right on the region we capture, so their dashed border
+        // and resize handle must never be baked into a zone image) plus only the specific overlay
+        // windows a source region sits under (a zone or the hub). This applies in edit mode too:
+        // edit-mode captures fire only on drag-end, so hiding the source boxes for that one shot just
+        // blinks them briefly instead of capturing their chrome. Everything else stays put.
+        val toHide = overlappedOverlayViews() + sourceBoxes.map { it.view }
         val hideForClean = toHide.isNotEmpty()
         if (hideForClean) applyCaptureHidden(toHide)
         // Let the compositor present the hidden frame (~2 frames) before grabbing the shot.
