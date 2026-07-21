@@ -97,9 +97,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // Hold duration for a pass-through long-press: comfortably beyond the system long-press timeout
     // so the app below reliably registers a long-press.
     private val LONG_PRESS_HOLD_MS = (ViewConfiguration.getLongPressTimeout() + 250).toLong()
-    // Delay before re-capturing after a pass-through tap, so the app below has time to visually react
-    // (ripple, state change, dialog) — a 0ms grab would snapshot the pre-reaction frame.
-    private val POST_TAP_REFRESH_MS = 220L
+    // Delay before re-capturing after a pass-through tap, so the app below has a moment to visually
+    // react (ripple, state change) — a 0ms grab would snapshot the pre-reaction frame.
+    private val POST_TAP_REFRESH_MS = 50L
     // Zones start invisible and are revealed only once the first frame is applied, so their first
     // appearance is already populated (a clean fade-in, never a blank-then-fill blink).
     private var magnifyNeedsReveal = false
