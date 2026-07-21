@@ -33,8 +33,17 @@ class MagnifierSourceView(
 
     private val density = resources.displayMetrics.density
 
-    /** Half-extent of the square corner hit area (used by the service to pick drag vs resize). */
-    val handleRadius = 20f * density
+    // The corner resize handle scales with the box so it stays proportional on tiny sources (an
+    // absolute size would swallow a small box). Clamped so it's neither invisible nor oversized.
+    private val minHandle = 4f * density
+    private val maxHandle = 16f * density
+
+    /** Radius of the square corner hit area, sized from the current box (service hit-tests via it). */
+    fun handleRadius(): Float {
+        val r = boxRect()
+        val minInner = minOf(r.width(), r.height()).coerceAtLeast(0f)
+        return (minInner * 0.32f).coerceIn(minHandle, maxHandle)
+    }
 
     // A dashed stroke distinguishes the SOURCE region (a "selection" being picked up) from the solid
     // border of the paired click/magnify zone that shows the zoomed result.
@@ -60,8 +69,9 @@ class MagnifierSourceView(
     fun inResizeHandle(x: Float, y: Float): Boolean {
         if (!editing) return false
         val r = boxRect()
-        return x >= r.right - handleRadius && x <= r.right + handleRadius &&
-            y >= r.bottom - handleRadius && y <= r.bottom + handleRadius
+        val hr = handleRadius()
+        return x >= r.right - hr && x <= r.right + hr &&
+            y >= r.bottom - hr && y <= r.bottom + hr
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -76,13 +86,15 @@ class MagnifierSourceView(
 
         if (!editing) return
 
-        // Corner resize handle straddling the bottom-right corner.
+        // Corner resize handle straddling the bottom-right corner, sized to the box.
         handlePaint.color = c
         val hx = r.right
         val hy = r.bottom
-        canvas.drawCircle(hx, hy, handleRadius, handlePaint)
-        val d = handleRadius * 0.42f
+        val hr = handleRadius()
+        canvas.drawCircle(hx, hy, hr, handlePaint)
+        val d = hr * 0.42f
         val head = d * 0.5f
+        handleArrow.strokeWidth = (hr * 0.14f).coerceAtLeast(1f)
         // Diagonal double-arrow suggesting resize.
         canvas.drawLine(hx - d, hy - d, hx + d, hy + d, handleArrow)
         canvas.drawLine(hx + d, hy + d, hx + d - head, hy + d, handleArrow)
