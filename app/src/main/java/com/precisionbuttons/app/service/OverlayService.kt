@@ -80,12 +80,18 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private val handler = Handler(Looper.getMainLooper())
 
     // --- Magnify zones --------------------------------------------------------
-    // When on, each key renders a zoomed image of its source region (fed by a periodic screenshot)
-    // and a tap on it is mapped to the matching source point. The loop self-schedules at the
-    // configured refresh interval and is a no-op while hidden / with no magnify keys.
+    // When on, each key renders a zoomed snapshot of its source region and a tap on it is mapped to
+    // the matching source point. This is FREEZE-FRAME: we capture once and hold the image, only
+    // re-capturing on discrete events (start, a short beat after a pass-through tap, rotation, or
+    // un-hiding). No continuous timer means no repeated hide/redraw, so nothing flickers while the
+    // user aims; a non-overlapping layout never blinks at all.
     private var magnifyMode = false
-    private var magnifyLoopActive = false
-    private val magnifyTick = Runnable { pumpMagnify() }
+    private var magnifyActive = false
+    private var magnifyRefreshScheduled = false
+    // Zones start invisible and are revealed only once the first frame is applied, so their first
+    // appearance is already populated (a clean fade-in, never a blank-then-fill blink).
+    private var magnifyNeedsReveal = false
+    private val magnifyCaptureRunnable = Runnable { captureMagnifyOnce() }
     // While a capture is in flight the specific overlay windows a source sits under are momentarily
     // hidden so the screenshot contains only the real screen there (never our zones), preventing the
     // loupe from magnifying our own UI. A failsafe restores them if a capture callback never arrives.
@@ -268,6 +274,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         repositionViewMarkers()
         repositionControlHub()
         if (editMode) refreshTargetMarkers()
+        // Zones moved with the rotation, so the held magnified frame is now stale — re-capture once.
+        requestMagnifyRefresh(180L)
     }
 
     /**
@@ -295,7 +303,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        magnifyLoopActive = false
+        magnifyActive = false
         unregisterHomeWatcher()
         runCatching { displayManager.unregisterDisplayListener(displayListener) }
         cleanupRecordViews()
@@ -326,7 +334,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         removeAllKeyViews()
         KeyStore.load(this).filter { it.enabled }.forEach { addKeyView(it) }
         setEditMode(editMode)
-        if (magnifyMode) startMagnifyLoop() else stopMagnifyLoop()
+        if (magnifyMode) startMagnify() else stopMagnify()
     }
 
     /** Returns the current display size in pixels for the active rotation. */
@@ -408,6 +416,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         view.locked = profileLocked
         view.magnifyMode = magnifyMode
         view.editMode = editMode
+        // In magnify mode a zone starts invisible and is revealed only once its first held frame is
+        // applied (see revealMagnifyZones), so it never flashes empty. Exception: while editing the
+        // user needs to see and drag the zones, so keep them visible then.
+        if (magnifyMode && !editMode) view.visibility = View.INVISIBLE
         view.reapplyGeometry()
         runCatching { wm.addView(view, lp) }
         keyViews.add(view)
@@ -422,58 +434,80 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         keyViews.clear()
     }
 
-    // --- Magnify-zone refresh loop --------------------------------------------
+    // --- Magnify-zone freeze-frame capture ------------------------------------
 
-    /** Begins the periodic screenshot->crop->display loop (idempotent). */
-    private fun startMagnifyLoop() {
-        if (magnifyLoopActive) return
-        magnifyLoopActive = true
-        handler.post(magnifyTick)
+    /** Activates magnify mode and captures the first (held) frame. Idempotent. */
+    private fun startMagnify() {
+        magnifyActive = true
+        magnifyNeedsReveal = true
+        // Zones were added invisible (see addKeyView); reveal happens after the first frame lands.
+        requestMagnifyRefresh(0L)
     }
 
-    private fun stopMagnifyLoop() {
-        magnifyLoopActive = false
-        handler.removeCallbacks(magnifyTick)
+    private fun stopMagnify() {
+        magnifyActive = false
+        magnifyRefreshScheduled = false
+        magnifyNeedsReveal = false
+        handler.removeCallbacks(magnifyCaptureRunnable)
         handler.removeCallbacks(captureRestoreFailsafe)
         restoreCaptureHidden()
-        // Clear any stale frames so a re-enable doesn't flash the old image.
-        keyViews.forEach { it.setMagnified(null) }
+        // Leaving magnify mode: zones become plain buttons, so make sure they're visible and drop any
+        // held image.
+        keyViews.forEach { it.visibility = View.VISIBLE; it.setMagnified(null) }
     }
 
     /**
-     * One iteration: grabs a screenshot (rate-limited inside the service; a skipped grab returns
-     * null) and pushes a fresh zoomed crop into each magnify zone, then re-schedules itself. Runs
-     * only while zones are visible — it is a cheap no-op while hidden or with no magnify keys.
+     * Schedules a single freeze-frame capture after [delayMs], coalescing rapid requests so bursts
+     * (e.g. two rotation callbacks, or a flurry of taps) produce just one capture. No-op when magnify
+     * mode is off or the buttons are hidden.
      */
-    private fun pumpMagnify() {
-        if (!magnifyLoopActive) return
-        val delay = KeyStore.magnifyRefreshMs(this).toLong()
-        val svc = KeyAccessibilityService.instance
-        val active = magnifyMode && !buttonsHidden && svc != null && keyViews.any { it.magnifyMode }
-        if (!active) {
-            handler.postDelayed(magnifyTick, delay)
+    private fun requestMagnifyRefresh(delayMs: Long) {
+        if (!magnifyActive || buttonsHidden) return
+        if (magnifyRefreshScheduled) {
+            // A capture is already pending; let it run. A trailing request re-arms after it fires via
+            // the callers, so we don't need to reschedule here.
             return
         }
-        // Hide only the specific overlay windows that a source region actually sits under (a zone or
-        // the hub), so the rest of the overlay stays rock-steady. When nothing overlaps, we hide
-        // nothing and the capture is already clean — no flicker. Never hide while editing.
+        magnifyRefreshScheduled = true
+        handler.removeCallbacks(magnifyCaptureRunnable)
+        handler.postDelayed(magnifyCaptureRunnable, delayMs)
+    }
+
+    /**
+     * Captures one screenshot and pushes a fresh zoomed crop into each zone, then holds it. Hides
+     * only the overlay windows a source actually sits under for the shot (so non-overlapping layouts
+     * never blink), and reveals the zones after the first frame.
+     */
+    private fun captureMagnifyOnce() {
+        magnifyRefreshScheduled = false
+        if (!magnifyActive) return
+        val svc = KeyAccessibilityService.instance
+        val active = magnifyMode && !buttonsHidden && svc != null && keyViews.any { it.magnifyMode }
+        if (!active) { revealMagnifyZones(); return }
+        // Hide only the specific overlay windows a source region sits under (a zone or the hub). When
+        // nothing overlaps, we hide nothing and the capture is already clean. Never hide while editing.
         val toHide = if (editMode) emptyList() else overlappedOverlayViews()
         val hideForClean = toHide.isNotEmpty()
         if (hideForClean) applyCaptureHidden(toHide)
         // Let the compositor present the hidden frame (~2 frames) before grabbing the shot.
         handler.postDelayed({
-            if (!magnifyLoopActive) { restoreCaptureHidden(); return@postDelayed }
-            svc!!.captureScreen(minIntervalMs = (delay - 80).coerceAtLeast(160L)) { bmp ->
-                // Restore our overlays the instant the shot is back (before cropping) to keep any
-                // blink as short as possible when a hide was needed.
+            if (!magnifyActive) { restoreCaptureHidden(); revealMagnifyZones(); return@postDelayed }
+            svc!!.captureScreen(minIntervalMs = 120L) { bmp ->
                 restoreCaptureHidden()
                 if (bmp != null) {
                     runCatching { applyMagnifyFrame(bmp) }
                     bmp.recycle()
                 }
-                if (magnifyLoopActive) handler.postDelayed(magnifyTick, delay)
+                revealMagnifyZones()
             }
-        }, if (hideForClean) 33L else 0L)
+        }, if (hideForClean) 33L else 16L)
+    }
+
+    /** Reveals the zones once the first held frame is in place (a clean fade-in, never a blank flash). */
+    private fun revealMagnifyZones() {
+        if (!magnifyNeedsReveal) return
+        magnifyNeedsReveal = false
+        keyViews.forEach { if (it.magnifyMode) it.visibility = View.VISIBLE }
     }
 
     /**
@@ -643,6 +677,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onKeyPressed(config: KeyConfig, fx: Float, fy: Float) {
         performTap(config, fx, fy)
+        // Freeze-frame liveness: a short beat after the tap, re-capture once so the held image
+        // reflects whatever the tap changed. Between taps there is no capture at all, so aiming is
+        // perfectly steady.
+        if (magnifyMode) requestMagnifyRefresh(320L)
     }
 
     override fun onKeyLongPressed(view: OverlayKeyView, config: KeyConfig) {
@@ -908,6 +946,19 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             removeCustomizePanel()
         }
         keyViews.forEach { it.editMode = enabled }
+        if (magnifyMode) {
+            if (enabled) {
+                // Editing needs the zones visible to drag/resize; cancel any pending reveal/hide.
+                magnifyNeedsReveal = false
+                handler.removeCallbacks(magnifyCaptureRunnable)
+                magnifyRefreshScheduled = false
+                restoreCaptureHidden()
+                keyViews.forEach { if (it.magnifyMode) it.visibility = View.VISIBLE }
+            } else {
+                // Left edit: a source/zone may have moved, so re-capture the held frame.
+                requestMagnifyRefresh(120L)
+            }
+        }
         updateDismissScrim()
         refreshTargetMarkers()
         refreshViewMarkers()
