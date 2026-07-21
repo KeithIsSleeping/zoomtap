@@ -45,6 +45,10 @@ class LiveCapturer(
     // the shared frame bitmap while the main thread is still reading it. Effect: we process frames at
     // whatever rate the main thread sustains and drop the rest — natural, jank-free frame pacing.
     @Volatile private var frameInFlight = false
+    // When the in-flight gate was raised. If a posted frame is ever lost (e.g. the consumer is torn
+    // down mid-flight) the gate could wedge true and freeze the feed forever; if it's been held far
+    // longer than any real frame, we force-release it so the next image is processed.
+    @Volatile private var frameInFlightSince = 0L
 
     val isRunning: Boolean get() = running
 
@@ -111,7 +115,12 @@ class LiveCapturer(
         try {
             // Still consuming the previous frame on the main thread: drain this image (close in
             // finally) but skip the expensive copy/post, so we don't backlog or race the shared bmp.
-            if (frameInFlight) return
+            // Safety: if the gate has been held far longer than any real frame, the posted consumer
+            // was lost (e.g. torn down mid-flight) — force-release so the feed can't wedge forever.
+            if (frameInFlight) {
+                if (android.os.SystemClock.uptimeMillis() - frameInFlightSince < GATE_STALE_MS) return
+                frameInFlight = false
+            }
             val plane = image.planes[0]
             val pixelStride = plane.pixelStride
             val rowStride = plane.rowStride
@@ -127,6 +136,7 @@ class LiveCapturer(
             plane.buffer.rewind()
             bmp!!.copyPixelsFromBuffer(plane.buffer)
             frameInFlight = true
+            frameInFlightSince = android.os.SystemClock.uptimeMillis()
             mainHandler.post {
                 try {
                     if (running) onFrame(bmp!!)
@@ -147,6 +157,40 @@ class LiveCapturer(
     val contentWidth: Int get() = width
     val contentHeight: Int get() = height
 
+    /**
+     * Resizes the capture to a new display size (e.g. after a rotation). Without this, the
+     * VirtualDisplay keeps producing frames at the size it was created with, so a portrait→landscape
+     * flip leaves the mirror letterboxed and scaled into the old aspect ratio — the crop then
+     * stretches and its coordinates no longer line up with the screen. We resize the VirtualDisplay
+     * and point it at a fresh, correctly-sized ImageReader so frames match the current screen again.
+     *
+     * Runs on the capture thread so it can't race [onImage]; no-op if not running or size unchanged.
+     */
+    fun resize(w: Int, h: Int, densityDpi: Int) {
+        if (!running || w <= 0 || h <= 0) return
+        val handler = bgHandler ?: return
+        handler.post {
+            if (!running) return@post
+            if (w == width && h == height) return@post
+            val vd = virtualDisplay ?: return@post
+            val newReader = runCatching {
+                ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+            }.getOrNull() ?: return@post
+            newReader.setOnImageAvailableListener({ r -> onImage(r) }, handler)
+            val old = imageReader
+            runCatching { vd.resize(w, h, densityDpi) }
+            runCatching { vd.setSurface(newReader.surface) }
+            imageReader = newReader
+            width = w
+            height = h
+            // Don't touch frameInFlight here: it guards the shared frame bitmap against being
+            // recycled while the main thread is still reading it. It clears itself when the in-flight
+            // consumer finishes (or via the stale-gate safety), and the next image rebuilds the
+            // bitmap at the new size.
+            runCatching { old?.close() }
+        }
+    }
+
     fun stop() {
         if (!running && projection == null) return
         running = false
@@ -164,5 +208,11 @@ class LiveCapturer(
         bgHandler = null
         frameBitmap?.recycle()
         frameBitmap = null
+    }
+
+    private companion object {
+        // Max plausible time to consume one frame on the main thread; past this the gate is assumed
+        // wedged (lost consumer) and force-released so the live feed can recover.
+        const val GATE_STALE_MS = 750L
     }
 }

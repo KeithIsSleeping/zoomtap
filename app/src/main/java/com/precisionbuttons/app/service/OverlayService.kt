@@ -335,6 +335,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         // Zones moved with the rotation, so the held magnified frame and source outlines are now
         // stale — reposition the source boxes and re-capture once.
         refreshSourceBoxes()
+        // The live capture's VirtualDisplay was created at the pre-rotation size; resize it to the
+        // new screen so live frames match the current aspect ratio (otherwise the crop stretches and
+        // its coordinates drift). liveCaptureW/H feed the crop's scale, so update them together.
+        if (liveActive) {
+            val (sw, sh) = screenSize()
+            liveCaptureW = sw
+            liveCaptureH = sh
+            liveCapturer?.resize(sw, sh, resources.displayMetrics.densityDpi)
+        }
         requestMagnifyRefresh(180L)
     }
 
