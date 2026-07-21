@@ -139,11 +139,13 @@ class OverlayKeyView(
 
     // In edit mode the window is grown by [edgePadPx] on every side and the button body is inset by
     // the same amount, so the resize arrows can straddle the body's border (half in, half out)
-    // instead of sitting inside it. Each edge handle is [handleCrossPx] (= 2*pad) across so its
-    // centre lands exactly on the body edge.
-    private val edgePadPx = (12 * density).toInt()
+    // instead of sitting inside it. A larger pad = a larger *invisible* grab margin around the
+    // (unchanged) body: the arrows are drawn at a fixed size centred in each handle (see
+    // DoubleArrowDrawable), so enlarging the handles grows only the touch target, never the visible
+    // indicator. handleCrossPx = 2*pad keeps each edge handle centred exactly on the body edge.
+    private val edgePadPx = (18 * density).toInt()
     private val handleCrossPx = edgePadPx * 2
-    private val handleLenPx = (26 * density).toInt()
+    private val handleLenPx = (50 * density).toInt()
     private val cornerBoxPx = edgePadPx * 2
 
     private val body = FrameLayout(context)

@@ -38,11 +38,24 @@ class MagnifierSourceView(
     private val minHandle = 4f * density
     private val maxHandle = 16f * density
 
-    /** Radius of the square corner hit area, sized from the current box (service hit-tests via it). */
+    /** Radius of the drawn (visible) corner handle, sized from the current box. */
     fun handleRadius(): Float {
         val r = cropRect()
         val minInner = minOf(r.width(), r.height()).coerceAtLeast(0f)
         return (minInner * 0.32f).coerceIn(minHandle, maxHandle)
+    }
+
+    /**
+     * Radius of the corner resize *hit* area — deliberately larger than the drawn handle so it's
+     * easy to grab with a thumb, without enlarging the visible handle. Grows inward into the box
+     * (where there's room) and is capped at half the box so the opposite corner stays grabbable to
+     * move the source.
+     */
+    private fun handleHitRadius(): Float {
+        val r = cropRect()
+        val visual = handleRadius()
+        val maxByBox = (minOf(r.width(), r.height()) * 0.5f).coerceAtLeast(visual)
+        return (visual * 2f).coerceAtLeast(22f * density).coerceAtMost(maxByBox)
     }
 
     // A dashed stroke distinguishes the SOURCE region (a "selection" being picked up) from the solid
@@ -85,7 +98,7 @@ class MagnifierSourceView(
     fun inResizeHandle(x: Float, y: Float): Boolean {
         if (!editing) return false
         val r = outlineRect()
-        val hr = handleRadius()
+        val hr = handleHitRadius()
         return x >= r.right - hr && x <= r.right + hr &&
             y >= r.bottom - hr && y <= r.bottom + hr
     }
