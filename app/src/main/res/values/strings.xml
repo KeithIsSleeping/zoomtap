@@ -24,4 +24,6 @@
     <string name="settings_longpress_edit_summary">Hold a button to enter edit mode. When off, you can still edit from the app or the hub menu.</string>
     <string name="settings_hide_on_home_title">Hide on Home</string>
     <string name="settings_hide_on_home_summary">When you press Home, buttons fly into the hub. Tap the hub to bring them back.</string>
+    <string name="settings_magnify_mode_title">Magnify zones</string>
+    <string name="settings_magnify_mode_summary">Zones show a zoomed image of another part of the screen. Tapping a zone taps the matching spot for real. Turn off for plain tap buttons.</string>
 </resources>
