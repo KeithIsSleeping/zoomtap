@@ -18,7 +18,6 @@ import android.os.VibratorManager
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
@@ -192,6 +191,11 @@ class OverlayKeyView(
 
         clipChildren = false
         clipToPadding = false
+        // Deliver every pointer of a gesture to the single child that caught the first touch. Without
+        // this, Android splits pointers across children by location, so a pinch whose second finger
+        // lands on a resize handle (a sibling of the body) never reaches the body's ScaleGesture
+        // detector — the zone just drags. First-touch-wins keeps the whole pinch on the body.
+        isMotionEventSplittingEnabled = false
         listOf(cornerHandle, rightHandle, bottomHandle).forEach { it.visibility = GONE }
         // Handle arrow drawables are fixed (density only), so create them once here, not per applyConfig.
         rightHandle.background = DoubleArrowDrawable(DoubleArrowDrawable.Orientation.HORIZONTAL, density)
@@ -402,30 +406,19 @@ class OverlayKeyView(
 
     // Pinch-to-zoom (magnify zones only): two fingers on a zone adjust its zoom. `scaling` is true
     // while a pinch is actively in progress; `pinchLatched` stays true for the rest of the touch
-    // sequence so the leftover finger can't move/tap the zone after the pinch.
+    // sequence so the leftover finger can't move/tap the zone after the pinch. Handled manually
+    // (not ScaleGestureDetector) so there's no minimum-span threshold and the pinch takes over the
+    // instant the second finger lands, overriding the edit-mode drag.
     private var scaling = false
     private var pinchLatched = false
-    private val scaleDetector by lazy {
-        ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScaleBegin(d: ScaleGestureDetector): Boolean {
-                if (!magnifyMode) return false
-                scaling = true
-                pinchLatched = true
-                clearLongPress()
-                return true
-            }
+    private var pinchLastDist = 0f
 
-            override fun onScale(d: ScaleGestureDetector): Boolean {
-                if (!magnifyMode) return false
-                listener?.onKeyZoomBy(this@OverlayKeyView, config, d.scaleFactor)
-                return true
-            }
-
-            override fun onScaleEnd(d: ScaleGestureDetector) {
-                scaling = false
-                if (magnifyMode) listener?.onKeyZoomCommit(this@OverlayKeyView, config)
-            }
-        })
+    /** Distance between the first two pointers (view-local px); 0 if fewer than two are down. */
+    private fun pointerSpacing(e: MotionEvent): Float {
+        if (e.pointerCount < 2) return 0f
+        val dx = e.getX(0) - e.getX(1)
+        val dy = e.getY(0) - e.getY(1)
+        return kotlin.math.hypot(dx, dy)
     }
 
     private fun setupBodyTouch() {
@@ -434,14 +427,38 @@ class OverlayKeyView(
             // drag can't persist the old key's geometry into the newly-active profile.
             if (!isAttachedToWindow) return@setOnTouchListener false
             val lp = params ?: return@setOnTouchListener false
-            // A pinch on a magnify zone adjusts its zoom; it overrides move/tap/long-press. Feed the
-            // detector every event and, once a pinch has started, swallow the rest of the sequence.
-            if (magnifyMode) scaleDetector.onTouchEvent(event)
             val masked = event.actionMasked
-            if (masked == MotionEvent.ACTION_DOWN) pinchLatched = false
+            if (masked == MotionEvent.ACTION_DOWN) { pinchLatched = false; scaling = false }
+            // A second finger on a magnify zone starts a pinch that adjusts its zoom, overriding
+            // move/tap/long-press for the rest of the gesture.
+            if (magnifyMode) {
+                when (masked) {
+                    MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount >= 2) {
+                        scaling = true
+                        pinchLatched = true
+                        clearLongPress()
+                        pinchLastDist = pointerSpacing(event)
+                        return@setOnTouchListener true
+                    }
+                    MotionEvent.ACTION_MOVE -> if (scaling && event.pointerCount >= 2) {
+                        val d = pointerSpacing(event)
+                        if (d > 0f && pinchLastDist > 0f) {
+                            listener?.onKeyZoomBy(this, config, d / pinchLastDist)
+                        }
+                        pinchLastDist = d
+                        return@setOnTouchListener true
+                    }
+                    MotionEvent.ACTION_POINTER_UP -> if (scaling && event.pointerCount <= 2) {
+                        scaling = false
+                        listener?.onKeyZoomCommit(this, config)
+                        return@setOnTouchListener true
+                    }
+                }
+            }
             if (scaling || pinchLatched) {
                 clearLongPress()
                 if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
+                    if (scaling) { scaling = false; listener?.onKeyZoomCommit(this, config) }
                     pinchLatched = false
                     moved = false
                     longPressed = false
