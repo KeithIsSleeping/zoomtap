@@ -391,7 +391,6 @@ class OverlayKeyView(
     private var downFx = 0.5f
     private var downFy = 0.5f
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
-    private var longPressRunnable: Runnable? = null
     private var longPressed = false
 
     private fun setupBodyTouch() {
@@ -492,26 +491,26 @@ class OverlayKeyView(
      */
     private fun scheduleLongPress() {
         clearLongPress()
-        val r = Runnable {
-            // Guard against firing after the view was detached (e.g. profile switch / rotation
-            // while the finger is still down), which would act on a stale/zero position.
-            if (!moved && isAttachedToWindow) {
-                longPressed = true
-                vibrate()
-                if (editMode) {
-                    listener?.onKeyLongPressed(this, config)
-                } else {
-                    listener?.onKeyLongPressPassthrough(config, downFx, downFy)
-                }
+        postDelayed(longPressAction, longPressTimeout)
+    }
+
+    // Single reused runnable (avoids allocating one per press). Reads live fields when it fires.
+    private val longPressAction = Runnable {
+        // Guard against firing after the view was detached (e.g. profile switch / rotation
+        // while the finger is still down), which would act on a stale/zero position.
+        if (!moved && isAttachedToWindow) {
+            longPressed = true
+            vibrate()
+            if (editMode) {
+                listener?.onKeyLongPressed(this, config)
+            } else {
+                listener?.onKeyLongPressPassthrough(config, downFx, downFy)
             }
         }
-        longPressRunnable = r
-        postDelayed(r, longPressTimeout)
     }
 
     private fun clearLongPress() {
-        longPressRunnable?.let { removeCallbacks(it) }
-        longPressRunnable = null
+        removeCallbacks(longPressAction)
     }
 
     override fun onDetachedFromWindow() {

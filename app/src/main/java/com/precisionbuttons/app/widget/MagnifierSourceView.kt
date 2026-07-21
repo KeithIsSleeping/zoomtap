@@ -63,8 +63,12 @@ class MagnifierSourceView(
     }
     private val cornerRadius = 8f * density
 
+    // Reused across draws/hit-tests so we don't allocate RectFs each time (values re-set per call).
+    private val cropRectTmp = RectF()
+    private val outlineRectTmp = RectF()
+
     /** The inner rectangle that exactly matches the captured source region (window inset by [pad]). */
-    private fun cropRect(): RectF = RectF(pad, pad, width - pad, height - pad)
+    private fun cropRect(): RectF = cropRectTmp.apply { set(pad, pad, width - pad, height - pad) }
 
     /**
      * The rectangle the outline is drawn on: pushed OUT into the padding ring (a fraction of [pad]
@@ -74,7 +78,7 @@ class MagnifierSourceView(
      */
     private fun outlineRect(): RectF {
         val o = pad * 0.45f
-        return RectF(o, o, width - o, height - o)
+        return outlineRectTmp.apply { set(o, o, width - o, height - o) }
     }
 
     /** True if a local point falls in the bottom-right resize handle (only meaningful while editing). */
