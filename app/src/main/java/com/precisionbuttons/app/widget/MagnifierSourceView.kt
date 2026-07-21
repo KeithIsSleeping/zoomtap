@@ -36,9 +36,12 @@ class MagnifierSourceView(
     /** Half-extent of the square corner hit area (used by the service to pick drag vs resize). */
     val handleRadius = 20f * density
 
+    // A dashed stroke distinguishes the SOURCE region (a "selection" being picked up) from the solid
+    // border of the paired click/magnify zone that shows the zoomed result.
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.5f * density
+        pathEffect = android.graphics.DashPathEffect(floatArrayOf(11f * density, 7f * density), 0f)
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
