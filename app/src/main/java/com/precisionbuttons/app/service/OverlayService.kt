@@ -86,11 +86,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var magnifyMode = false
     private var magnifyLoopActive = false
     private val magnifyTick = Runnable { pumpMagnify() }
-    // While a capture is in flight our own overlay windows are momentarily hidden so the screenshot
-    // contains only the real screen beneath them (never our zones/markers), preventing the loupe
-    // from magnifying our own UI. A failsafe restores them if a capture callback never arrives.
+    // While a capture is in flight the specific overlay windows a source sits under are momentarily
+    // hidden so the screenshot contains only the real screen there (never our zones), preventing the
+    // loupe from magnifying our own UI. A failsafe restores them if a capture callback never arrives.
     private var captureHidden = false
-    private val captureRestoreFailsafe = Runnable { setCaptureHidden(false) }
+    private val captureRestoreFailsafe = Runnable { restoreCaptureHidden() }
 
     // Rotation can settle a frame or two after onConfigurationChanged, and some devices only fire a
     // display change (not a config change) for a 180 flip. A DisplayListener re-lays-out the overlay
@@ -435,7 +435,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         magnifyLoopActive = false
         handler.removeCallbacks(magnifyTick)
         handler.removeCallbacks(captureRestoreFailsafe)
-        setCaptureHidden(false)
+        restoreCaptureHidden()
         // Clear any stale frames so a re-enable doesn't flash the old image.
         keyViews.forEach { it.setMagnified(null) }
     }
@@ -454,19 +454,19 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             handler.postDelayed(magnifyTick, delay)
             return
         }
-        // Hide our own overlay windows for the capture ONLY when a source region overlaps one of our
-        // overlays (a zone or the hub) — otherwise the screenshot is already clean and we skip the
-        // hide, so the common layout never flickers. While editing we never hide (avoids chrome
-        // flicker as the user drags).
-        val hideForClean = !editMode && magNeedsCleanCapture()
-        if (hideForClean) setCaptureHidden(true)
+        // Hide only the specific overlay windows that a source region actually sits under (a zone or
+        // the hub), so the rest of the overlay stays rock-steady. When nothing overlaps, we hide
+        // nothing and the capture is already clean — no flicker. Never hide while editing.
+        val toHide = if (editMode) emptyList() else overlappedOverlayViews()
+        val hideForClean = toHide.isNotEmpty()
+        if (hideForClean) applyCaptureHidden(toHide)
         // Let the compositor present the hidden frame (~2 frames) before grabbing the shot.
         handler.postDelayed({
-            if (!magnifyLoopActive) { setCaptureHidden(false); return@postDelayed }
+            if (!magnifyLoopActive) { restoreCaptureHidden(); return@postDelayed }
             svc!!.captureScreen(minIntervalMs = (delay - 80).coerceAtLeast(160L)) { bmp ->
                 // Restore our overlays the instant the shot is back (before cropping) to keep any
                 // blink as short as possible when a hide was needed.
-                setCaptureHidden(false)
+                restoreCaptureHidden()
                 if (bmp != null) {
                     runCatching { applyMagnifyFrame(bmp) }
                     bmp.recycle()
@@ -477,20 +477,56 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     /**
-     * Toggles the visibility of every one of our overlay windows for the duration of a screenshot,
-     * so the capture reflects only the underlying screen. Uses INVISIBLE (keeps window/layout, just
-     * doesn't draw) and a failsafe timer so a dropped capture callback can't leave things hidden.
+     * The subset of our own overlay windows (magnify zone bodies + the control hub) that a zone's
+     * source region currently sits under. Only these need hiding for a clean capture; hiding just
+     * them keeps every non-conflicting overlay perfectly steady (no whole-screen flicker).
      */
-    private fun setCaptureHidden(hidden: Boolean) {
-        if (captureHidden == hidden) return
-        captureHidden = hidden
-        val vis = if (hidden) View.INVISIBLE else View.VISIBLE
-        keyViews.forEach { it.visibility = vis }
-        viewMarkers.forEach { it.view.visibility = vis }
-        controlHub?.visibility = vis
-        compositeScrim?.visibility = vis
+    private fun overlappedOverlayViews(): List<View> {
+        val zones = keyViews.filter { it.magnifyMode }
+        if (zones.isEmpty()) return emptyList()
+        val (sw, sh) = screenSize()
+        val sources = zones.mapNotNull { z -> magSourceRectFor(z, sw, sh) }
+            .map { rf -> Rect().also { rf.round(it) } }
+        if (sources.isEmpty()) return emptyList()
+        val result = mutableListOf<View>()
+        zones.forEach { z ->
+            val dest = z.bodyScreenRect()
+            if (sources.any { Rect.intersects(it, dest) }) result.add(z)
+        }
+        val hub = controlHub
+        val hubLp = controlHubParams
+        if (hub != null && hubLp != null) {
+            val hr = Rect(hubLp.x, hubLp.y, hubLp.x + hubLp.width, hubLp.y + hubLp.height)
+            if (sources.any { Rect.intersects(it, hr) }) result.add(hub)
+        }
+        // A composition scrim (only present with an open popup) is full-screen, so it always covers
+        // sources; hide it too while it exists.
+        compositeScrim?.let { result.add(it) }
+        return result
+    }
+
+    // Exactly the views made INVISIBLE for the in-flight capture, so we restore precisely those.
+    private val hiddenForCapture = mutableListOf<View>()
+
+    /** Hides just [views] for the capture and arms the failsafe restore. */
+    private fun applyCaptureHidden(views: List<View>) {
+        restoreCaptureHidden()
+        if (views.isEmpty()) return
+        hiddenForCapture.addAll(views)
+        views.forEach { it.visibility = View.INVISIBLE }
+        captureHidden = true
         handler.removeCallbacks(captureRestoreFailsafe)
-        if (hidden) handler.postDelayed(captureRestoreFailsafe, 800L)
+        handler.postDelayed(captureRestoreFailsafe, 800L)
+    }
+
+    /** Restores exactly the views hidden for the last capture. Safe to call when nothing is hidden. */
+    private fun restoreCaptureHidden() {
+        handler.removeCallbacks(captureRestoreFailsafe)
+        if (hiddenForCapture.isNotEmpty()) {
+            hiddenForCapture.forEach { it.visibility = View.VISIBLE }
+            hiddenForCapture.clear()
+        }
+        captureHidden = false
     }
 
     private val magnifyPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -517,27 +553,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val slx = (cxs - srcWs / 2f).coerceIn(0f, (sw - srcWs).coerceAtLeast(0f))
         val sty = (cys - srcHs / 2f).coerceIn(0f, (sh - srcHs).coerceAtLeast(0f))
         return android.graphics.RectF(slx, sty, slx + srcWs, sty + srcHs)
-    }
-
-    /**
-     * True if any zone's source region overlaps one of our own opaque overlays (a zone destination
-     * or the control hub) — i.e. the loupe would otherwise magnify our own UI. Only then do we hide
-     * overlays for the capture; in the common case (sources over clear screen) we skip the hide and
-     * avoid any flicker.
-     */
-    private fun magNeedsCleanCapture(): Boolean {
-        val zones = keyViews.filter { it.magnifyMode }
-        if (zones.isEmpty()) return false
-        val (sw, sh) = screenSize()
-        val dests = zones.map { it.bodyScreenRect() }
-        val hub = controlHubParams?.let { android.graphics.Rect(it.x, it.y, it.x + it.width, it.y + it.height) }
-        for (z in zones) {
-            val src = magSourceRectFor(z, sw, sh) ?: continue
-            val srcR = android.graphics.Rect().also { src.round(it) }
-            if (dests.any { android.graphics.Rect.intersects(it, srcR) }) return true
-            if (hub != null && android.graphics.Rect.intersects(hub, srcR)) return true
-        }
-        return false
     }
 
     /** Crops each magnify zone's source region out of [full] and pushes the zoomed result in. */
