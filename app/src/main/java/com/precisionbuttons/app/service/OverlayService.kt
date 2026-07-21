@@ -2110,6 +2110,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun duplicateKey(config: KeyConfig) {
         val existing = KeyStore.load(this)
         val (sw, sh) = screenSize()
+        // Keep the duplicate tapping exactly where the original did, so a crosshair appears on that
+        // spot. Reuse the original's explicit target if it has one; otherwise the original taps its
+        // own centre, so pin the copy's target to the original button's centre (natural frame).
+        val srcTargetX = if (config.targetX >= 0) config.targetX else config.x + config.width / 2
+        val srcTargetY = if (config.targetY >= 0) config.targetY else config.y + config.height / 2
         val copy = config.copy(
             id = UUID.randomUUID().toString(),
             label = KeyConfig.nextLabel(existing),
@@ -2117,12 +2122,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 .coerceIn(0, max(0, sw - config.width)),
             y = (config.y + (40 * resources.displayMetrics.density).toInt())
                 .coerceIn(0, max(0, sh - config.height)),
-            targetX = -1,
-            targetY = -1
+            targetX = srcTargetX,
+            targetY = srcTargetY
         )
         KeyStore.upsert(this, copy)
         reloadKeys()
-        Toast.makeText(this, "Duplicated \u2014 drag the copy into place", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Duplicated \u2014 taps the same spot; drag the copy into place", Toast.LENGTH_SHORT).show()
     }
 
     private fun deleteKey(config: KeyConfig) {
