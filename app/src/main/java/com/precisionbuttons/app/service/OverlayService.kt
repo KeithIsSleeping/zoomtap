@@ -94,7 +94,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var magnifyRefreshScheduled = false
     // Zoom bounds for a magnify zone (source = zone / zoom). Also bound the source-box resize.
     private val MIN_ZOOM = 1.2f
-    private val MAX_ZOOM = 16f
+    private val MAX_ZOOM = 32f
     // Hold duration for a pass-through long-press: comfortably beyond the system long-press timeout
     // so the app below reliably registers a long-press.
     private val LONG_PRESS_HOLD_MS = (ViewConfiguration.getLongPressTimeout() + 250).toLong()
