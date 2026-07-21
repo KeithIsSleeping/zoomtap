@@ -53,6 +53,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.precisionbuttons.app.MainActivity
+import com.precisionbuttons.app.ProjectionRequestActivity
 import com.precisionbuttons.app.R
 import com.precisionbuttons.app.data.KeyStore
 import com.precisionbuttons.app.databinding.DialogKeyEditorBinding
@@ -113,6 +114,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // Target gap between continuous captures; set just above the measured framework floor so each
     // scheduled attempt actually lands (rather than being rejected as "too soon" and doubling).
     private val liveIntervalMs = 500L
+
+    // --- Live video (MediaProjection) -----------------------------------------
+    // When live video is enabled and consent is granted, zones are fed by a continuous projection
+    // feed (30-60fps) instead of the ~2fps screenshot loop. liveVideoWanted reflects the setting;
+    // liveCapturer is non-null while a projection session is running.
+    private var liveVideoWanted = false
+    private var liveCapturer: LiveCapturer? = null
+    private var projectionRequested = false
+    private val liveActive: Boolean get() = liveCapturer?.isRunning == true
     // While a capture is in flight the specific overlay windows a source sits under are momentarily
     // hidden so the screenshot contains only the real screen there (never our zones), preventing the
     // loupe from magnifying our own UI. A failsafe restores them if a capture callback never arrives.
@@ -278,6 +288,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 stopSelf()
                 return START_NOT_STICKY
             }
+            ACTION_PROJECTION_GRANTED -> {
+                val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+                @Suppress("DEPRECATION")
+                val data = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
+                if (data != null) onProjectionGranted(code, data) else onProjectionDenied()
+            }
+            ACTION_PROJECTION_DENIED -> onProjectionDenied()
         }
         return START_STICKY
     }
@@ -347,6 +364,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         magnifyActive = false
+        stopLive()
         unregisterHomeWatcher()
         runCatching { displayManager.unregisterDisplayListener(displayListener) }
         cleanupRecordViews()
@@ -478,15 +496,27 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         keyViews.clear()
     }
 
-    // --- Magnify-zone freeze-frame capture ------------------------------------
+    // --- Magnify-zone capture (live video, else screenshot) -------------------
 
-    /** Activates magnify mode and captures the first (held) frame. Idempotent. */
+    /** Activates magnify mode. Starts the live feed if enabled/granted, else the screenshot path. */
     private fun startMagnify() {
         magnifyActive = true
         magnifyNeedsReveal = true
+        liveVideoWanted = KeyStore.isLiveVideoEnabled(this)
         refreshSourceBoxes()
-        // Zones were added invisible (see addKeyView); reveal happens after the first frame lands.
-        requestMagnifyRefresh(0L)
+        if (liveVideoWanted) {
+            if (liveActive) {
+                // Projection already running (e.g. profile reload): just resume feeding zones.
+                revealMagnifyZones()
+            } else {
+                // Ask for consent (once). Until granted, show a screenshot frame so zones aren't blank.
+                requestProjection()
+                requestMagnifyRefresh(0L)
+            }
+        } else {
+            // Zones were added invisible (see addKeyView); reveal happens after the first frame lands.
+            requestMagnifyRefresh(0L)
+        }
     }
 
     private fun stopMagnify() {
@@ -497,18 +527,91 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         handler.removeCallbacks(captureRestoreFailsafe)
         restoreCaptureHidden()
         removeSourceBoxes()
+        stopLive()
         // Leaving magnify mode: zones become plain buttons, so make sure they're visible and drop any
         // held image.
         keyViews.forEach { it.visibility = View.VISIBLE; it.setMagnified(null) }
     }
 
+    // --- Live video (MediaProjection) -----------------------------------------
+
+    /** Kicks off the consent flow once per session; the granted token arrives via [onProjectionGranted]. */
+    private fun requestProjection() {
+        if (projectionRequested || liveActive) return
+        projectionRequested = true
+        ProjectionRequestActivity.request(this)
+    }
+
+    /** Called after the user grants projection: promote the FGS type, start the feed, stop screenshots. */
+    private fun onProjectionGranted(resultCode: Int, data: Intent) {
+        projectionRequested = false
+        if (!magnifyActive || !liveVideoWanted) return
+        // Android 14+: the service must be a mediaProjection-typed FGS before getMediaProjection.
+        promoteForegroundForProjection()
+        val (sw, sh) = screenSize()
+        val dpi = resources.displayMetrics.densityDpi
+        val cap = LiveCapturer(
+            this,
+            onFrame = { bmp ->
+                if (magnifyActive && !buttonsHidden) {
+                    applyFrame(bmp, cap0W(), cap0H())
+                    // A live frame is showing, so the zones must be visible (they may have been left
+                    // invisible from the pre-first-frame state or a reload). Idempotent + cheap.
+                    ensureMagnifyZonesVisible()
+                }
+            },
+            onStopped = { onProjectionStopped() }
+        )
+        // capture size = screen size, so content dims equal the screen; store for crop scaling.
+        liveCaptureW = sw
+        liveCaptureH = sh
+        val ok = cap.start(resultCode, data, sw, sh, dpi)
+        if (ok) {
+            liveCapturer = cap
+            // The live feed supersedes the screenshot loop; stop scheduling screenshots.
+            handler.removeCallbacks(magnifyCaptureRunnable)
+            revealMagnifyZones()
+            updateNotification()
+        } else {
+            // Couldn't start; fall back to the screenshot path.
+            liveVideoWanted = false
+            requestMagnifyRefresh(0L)
+        }
+    }
+
+    private var liveCaptureW = 0
+    private var liveCaptureH = 0
+    private fun cap0W() = liveCaptureW
+    private fun cap0H() = liveCaptureH
+
+    private fun onProjectionDenied() {
+        projectionRequested = false
+        // User declined: fall back to the screenshot path for this session.
+        liveVideoWanted = false
+        if (magnifyActive) requestMagnifyRefresh(0L)
+    }
+
+    private fun onProjectionStopped() {
+        stopLive()
+        // Projection ended mid-session: fall back to screenshots so zones keep updating.
+        if (magnifyActive && magnifyMode) {
+            liveVideoWanted = false
+            requestMagnifyRefresh(0L)
+        }
+        updateNotification()
+    }
+
+    private fun stopLive() {
+        liveCapturer?.stop()
+        liveCapturer = null
+    }
+
     /**
-     * Schedules a single freeze-frame capture after [delayMs], coalescing rapid requests so bursts
-     * (e.g. two rotation callbacks, or a flurry of taps) produce just one capture. No-op when magnify
-     * mode is off or the buttons are hidden.
+     * Schedules a single screenshot capture after [delayMs], coalescing rapid requests. No-op while
+     * magnify mode is off, the buttons are hidden, or a live feed is active (which supersedes it).
      */
     private fun requestMagnifyRefresh(delayMs: Long) {
-        if (!magnifyActive || buttonsHidden) return
+        if (!magnifyActive || buttonsHidden || liveActive) return
         // Debounce: always cancel any pending capture and reschedule. During a rapid tap burst each
         // tap pushes the capture out, so we capture once after tapping settles instead of hitching
         // mid-burst (a capture hides the source boxes and does per-zone bitmap work).
@@ -518,13 +621,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     /**
-     * Captures one screenshot and pushes a fresh zoomed crop into each zone, then holds it. Hides
-     * only the overlay windows a source actually sits under for the shot (so non-overlapping layouts
-     * never blink), and reveals the zones after the first frame.
+     * Captures one screenshot and pushes a fresh zoomed crop into each zone. Used as the fallback
+     * pixel source when live video is off or unavailable; when live, [applyFrame] is fed directly.
      */
     private fun captureMagnifyOnce() {
         magnifyRefreshScheduled = false
-        if (!magnifyActive) return
+        if (!magnifyActive || liveActive) return
         val svc = KeyAccessibilityService.instance
         val active = magnifyMode && !buttonsHidden && svc != null && keyViews.any { it.magnifyMode }
         if (!active) { revealMagnifyZones(); return }
@@ -536,7 +638,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val hideForClean = toHide.isNotEmpty()
         if (hideForClean) applyCaptureHidden(toHide)
         val reschedule = {
-            if (magnifyLive && magnifyActive && !buttonsHidden && !editMode) {
+            if (magnifyLive && magnifyActive && !buttonsHidden && !editMode && !liveActive) {
                 magnifyRefreshScheduled = true
                 handler.removeCallbacks(magnifyCaptureRunnable)
                 handler.postDelayed(magnifyCaptureRunnable, liveIntervalMs)
@@ -563,6 +665,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         if (!magnifyNeedsReveal) return
         magnifyNeedsReveal = false
         keyViews.forEach { if (it.magnifyMode) it.visibility = View.VISIBLE }
+    }
+
+    /** Unconditionally makes magnify zones visible (used by the live path once frames are flowing). */
+    private fun ensureMagnifyZonesVisible() {
+        magnifyNeedsReveal = false
+        keyViews.forEach { if (it.magnifyMode && !buttonsHidden) it.visibility = View.VISIBLE }
     }
 
     /**
@@ -782,11 +890,21 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     /** Crops each magnify zone's source region out of [full] and pushes the zoomed result in. */
     private fun applyMagnifyFrame(full: Bitmap) {
-        if (full.width <= 0 || full.height <= 0) return
+        // The screenshot's usable content is its full bitmap.
+        applyFrame(full, full.width, full.height)
+    }
+
+    /**
+     * Crops each magnify zone's source region out of [full] and pushes the zoomed result into the
+     * zone. [contentW]/[contentH] are the usable capture dimensions within [full] (a live-projection
+     * frame may be padded on the right, so its usable content is narrower than the bitmap width).
+     */
+    private fun applyFrame(full: Bitmap, contentW: Int, contentH: Int) {
+        if (contentW <= 0 || contentH <= 0) return
         val (sw, sh) = screenSize()
-        // The screenshot may not match the window pixel space exactly; scale screen coords to it.
-        val scaleX = full.width.toFloat() / sw
-        val scaleY = full.height.toFloat() / sh
+        // Map screen coordinates into the captured content's pixel space.
+        val scaleX = contentW.toFloat() / sw
+        val scaleY = contentH.toFloat() / sh
         keyViews.forEach { view ->
             if (!view.magnifyMode) return@forEach
             val rect = view.bodyScreenRect()
@@ -796,11 +914,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             // One shared source rect (screen px) drives both the crop and the tap mapping.
             val src = magSourceRectFor(view, sw, sh) ?: return@forEach
             view.magSourceRect = src
-            // Convert that screen-space rect into bitmap pixels for the crop.
-            val l = (src.left * scaleX).toInt().coerceIn(0, (full.width - 2).coerceAtLeast(0))
-            val t = (src.top * scaleY).toInt().coerceIn(0, (full.height - 2).coerceAtLeast(0))
-            val bw = (src.width() * scaleX).toInt().coerceIn(2, full.width - l)
-            val bh = (src.height() * scaleY).toInt().coerceIn(2, full.height - t)
+            // Convert that screen-space rect into capture pixels for the crop (clamped to content,
+            // not the padded bitmap width).
+            val l = (src.left * scaleX).toInt().coerceIn(0, (contentW - 2).coerceAtLeast(0))
+            val t = (src.top * scaleY).toInt().coerceIn(0, (contentH - 2).coerceAtLeast(0))
+            val bw = (src.width() * scaleX).toInt().coerceIn(2, contentW - l)
+            val bh = (src.height() * scaleY).toInt().coerceIn(2, contentH - t)
             val out = runCatching {
                 Bitmap.createBitmap(destW, destH, Bitmap.Config.ARGB_8888).also { dst ->
                     Canvas(dst).drawBitmap(
@@ -3371,6 +3490,32 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         nm.notify(NOTIF_ID, buildNotification())
     }
 
+    /**
+     * Re-declares the foreground service to include the mediaProjection type, required (API 29+)
+     * before obtaining a MediaProjection, and mandatory on API 34+. Keeps the specialUse type too.
+     */
+    private fun promoteForegroundForProjection() {
+        runCatching {
+            when {
+                Build.VERSION.SDK_INT >= 34 ->
+                    startForeground(
+                        NOTIF_ID,
+                        buildNotification(),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                    )
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                    startForeground(
+                        NOTIF_ID,
+                        buildNotification(),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                    )
+                else ->
+                    startForeground(NOTIF_ID, buildNotification())
+            }
+        }
+    }
+
     private fun createChannel() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
@@ -3478,6 +3623,25 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         const val ACTION_HIDE = "com.precisionbuttons.app.HIDE"
         const val ACTION_ADD = "com.precisionbuttons.app.ADD"
         const val ACTION_STOP = "com.precisionbuttons.app.STOP"
+        const val ACTION_PROJECTION_GRANTED = "com.precisionbuttons.app.PROJECTION_GRANTED"
+        const val ACTION_PROJECTION_DENIED = "com.precisionbuttons.app.PROJECTION_DENIED"
+        private const val EXTRA_RESULT_CODE = "result_code"
+        private const val EXTRA_RESULT_DATA = "result_data"
+
+        /** Called by [ProjectionRequestActivity] after consent is granted; forwards to the service. */
+        fun deliverProjection(context: Context, resultCode: Int, data: Intent) {
+            val i = Intent(context, OverlayService::class.java)
+                .setAction(ACTION_PROJECTION_GRANTED)
+                .putExtra(EXTRA_RESULT_CODE, resultCode)
+                .putExtra(EXTRA_RESULT_DATA, data)
+            context.startService(i)
+        }
+
+        /** Called by [ProjectionRequestActivity] when consent is declined/unavailable. */
+        fun deliverProjectionDenied(context: Context) {
+            val i = Intent(context, OverlayService::class.java).setAction(ACTION_PROJECTION_DENIED)
+            context.startService(i)
+        }
 
         fun start(context: Context) {
             context.startForegroundService(

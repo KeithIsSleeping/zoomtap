@@ -47,5 +47,15 @@ class SettingsActivity : AppCompatActivity() {
                 com.precisionbuttons.app.service.OverlayService.refresh(this)
             }
         }
+
+        binding.liveVideoSwitch.isChecked = KeyStore.isLiveVideoEnabled(this)
+        binding.liveVideoSwitch.setOnCheckedChangeListener { _, checked ->
+            KeyStore.setLiveVideoEnabled(this, checked)
+            // Re-render so the overlay picks up (or drops) the live feed. Turning it on will prompt
+            // for the recording consent on the next magnify start.
+            if (com.precisionbuttons.app.service.OverlayService.isRunning) {
+                com.precisionbuttons.app.service.OverlayService.refresh(this)
+            }
+        }
     }
 }

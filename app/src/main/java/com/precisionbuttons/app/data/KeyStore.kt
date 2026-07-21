@@ -23,6 +23,7 @@ object KeyStore {
     private const val KEY_HIDE_ON_HOME = "hide_on_home_enabled"
     private const val KEY_MAGNIFY_MODE = "magnify_mode_enabled"
     private const val KEY_MAGNIFY_REFRESH_MS = "magnify_refresh_ms"
+    private const val KEY_LIVE_VIDEO = "magnify_live_video"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -239,5 +240,18 @@ object KeyStore {
 
     fun setMagnifyRefreshMs(context: Context, ms: Int) {
         prefs(context).edit().putInt(KEY_MAGNIFY_REFRESH_MS, ms.coerceIn(300, 5000)).apply()
+    }
+
+    /**
+     * Whether magnify zones use a live video feed (MediaProjection) instead of periodic screenshots
+     * (default on). Live video is smooth (30-60fps) but needs a one-time "Start recording?" consent
+     * each session and shows the system recording indicator. When off (or consent declined), zones
+     * fall back to the continuous screenshot mode (~2fps).
+     */
+    fun isLiveVideoEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_LIVE_VIDEO, true)
+
+    fun setLiveVideoEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_LIVE_VIDEO, enabled).apply()
     }
 }

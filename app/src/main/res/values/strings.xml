@@ -24,4 +24,6 @@
     <string name="settings_hide_on_home_summary">When you press Home, buttons fly into the hub. Tap the hub to bring them back.</string>
     <string name="settings_magnify_mode_title">Magnify zones</string>
     <string name="settings_magnify_mode_summary">Zones show a zoomed image of another part of the screen. Tapping a zone taps the matching spot for real. Turn off for plain tap buttons.</string>
+    <string name="settings_live_video_title">Live video</string>
+    <string name="settings_live_video_summary">Zones update as smooth live video instead of a slow refreshing image. Asks to start recording once per session and shows a recording indicator. Turn off to use the slower screenshot mode.</string>
 </resources>
