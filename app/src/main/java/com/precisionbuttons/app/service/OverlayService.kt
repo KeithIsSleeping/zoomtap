@@ -734,11 +734,14 @@ class OverlayService : Service(), OverlayKeyView.Listener {
      * tap mapping both go through this so what is shown and where a tap lands always agree.
      */
     private fun magSourceRectFor(view: OverlayKeyView, sw: Int, sh: Int): android.graphics.RectF? {
-        val cfg = view.config
         val rect = view.bodyScreenRect()
-        val destW = rect.width()
-        val destH = rect.height()
+        return magSourceRectFor(view, sw, sh, rect.width(), rect.height())
+    }
+
+    /** As above, but reusing an already-computed destination size (avoids a second bodyScreenRect). */
+    private fun magSourceRectFor(view: OverlayKeyView, sw: Int, sh: Int, destW: Int, destH: Int): android.graphics.RectF? {
         if (destW <= 0 || destH <= 0) return null
+        val cfg = view.config
         val zoom = cfg.zoom.coerceAtLeast(1.1f)
         val (cxs, cys) = if (cfg.targetX >= 0 && cfg.targetY >= 0) {
             naturalToScreen(cfg.targetX, cfg.targetY)
@@ -911,8 +914,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             val destW = rect.width()
             val destH = rect.height()
             if (destW <= 0 || destH <= 0) return@forEach
-            // One shared source rect (screen px) drives both the crop and the tap mapping.
-            val src = magSourceRectFor(view, sw, sh) ?: return@forEach
+            // One shared source rect (screen px) drives both the crop and the tap mapping. Reuse the
+            // dest size we already have so bodyScreenRect isn't computed twice per zone per frame.
+            val src = magSourceRectFor(view, sw, sh, destW, destH) ?: return@forEach
             view.magSourceRect = src
             // Convert that screen-space rect into capture pixels for the crop (clamped to content,
             // not the padded bitmap width).
@@ -920,19 +924,24 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             val t = (src.top * scaleY).toInt().coerceIn(0, (contentH - 2).coerceAtLeast(0))
             val bw = (src.width() * scaleX).toInt().coerceIn(2, contentW - l)
             val bh = (src.height() * scaleY).toInt().coerceIn(2, contentH - t)
-            val out = runCatching {
-                Bitmap.createBitmap(destW, destH, Bitmap.Config.ARGB_8888).also { dst ->
-                    Canvas(dst).drawBitmap(
-                        full,
-                        Rect(l, t, l + bw, t + bh),
-                        Rect(0, 0, destW, destH),
-                        magnifyPaint
-                    )
-                }
-            }.getOrNull() ?: return@forEach
-            view.setMagnified(out)
+            // Draw into a reused per-zone buffer with a reused Canvas (no per-frame allocation).
+            val dst = view.acquireMagBuffer(destW, destH)
+            val ok = runCatching {
+                srcRectTmp.set(l, t, l + bw, t + bh)
+                dstRectTmp.set(0, 0, destW, destH)
+                magCanvas.setBitmap(dst)
+                magCanvas.drawBitmap(full, srcRectTmp, dstRectTmp, magnifyPaint)
+                true
+            }.getOrDefault(false)
+            if (ok) view.setMagnified(dst)
         }
+        magCanvas.setBitmap(null)
     }
+
+    // Reused across zones/frames so the hot crop loop allocates no Rects or Canvas.
+    private val srcRectTmp = Rect()
+    private val dstRectTmp = Rect()
+    private val magCanvas = Canvas()
 
     override fun onConfigChanged(view: OverlayKeyView, config: KeyConfig) {
         KeyStore.upsert(this, config)

@@ -40,6 +40,11 @@ class LiveCapturer(
     private var width = 0
     private var height = 0
     @Volatile private var running = false
+    // True while a frame is being consumed on the main thread. Additional images that arrive are
+    // drained (so the producer isn't blocked) but skipped, so we never build a backlog or overwrite
+    // the shared frame bitmap while the main thread is still reading it. Effect: we process frames at
+    // whatever rate the main thread sustains and drop the rest — natural, jank-free frame pacing.
+    @Volatile private var frameInFlight = false
 
     val isRunning: Boolean get() = running
 
@@ -104,6 +109,9 @@ class LiveCapturer(
         if (!running) return
         val image = runCatching { reader.acquireLatestImage() }.getOrNull() ?: return
         try {
+            // Still consuming the previous frame on the main thread: drain this image (close in
+            // finally) but skip the expensive copy/post, so we don't backlog or race the shared bmp.
+            if (frameInFlight) return
             val plane = image.planes[0]
             val pixelStride = plane.pixelStride
             val rowStride = plane.rowStride
@@ -118,10 +126,17 @@ class LiveCapturer(
             }
             plane.buffer.rewind()
             bmp!!.copyPixelsFromBuffer(plane.buffer)
+            frameInFlight = true
             mainHandler.post {
-                if (running) onFrame(bmp!!)
+                try {
+                    if (running) onFrame(bmp!!)
+                } finally {
+                    // Main thread is done reading the shared bitmap; allow the next frame.
+                    frameInFlight = false
+                }
             }
         } catch (_: Throwable) {
+            frameInFlight = false
             // Drop this frame; the next one will come along.
         } finally {
             runCatching { image.close() }

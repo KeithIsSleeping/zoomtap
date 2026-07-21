@@ -97,6 +97,34 @@ class OverlayKeyView(
         magImage.setImageBitmap(bmp)
     }
 
+    // Double-buffered destination bitmaps for the live/continuous crop, so the per-frame path draws
+    // into a reused buffer instead of allocating a new bitmap every frame (which caused GC churn at
+    // 30-60fps). Two buffers ping-pong: we always draw into the one the ImageView is NOT currently
+    // showing, so recreating a buffer on a size change never touches the displayed one.
+    private var magBuf0: Bitmap? = null
+    private var magBuf1: Bitmap? = null
+    private var magUseBuf0 = false
+
+    /**
+     * Returns a reusable [w]x[h] destination bitmap for the next magnify frame (alternating between
+     * two buffers). Recreated only when the size changes. The caller draws into it and passes it to
+     * [setMagnified]; the previously returned buffer stays valid (it's the one on screen).
+     */
+    fun acquireMagBuffer(w: Int, h: Int): Bitmap {
+        magUseBuf0 = !magUseBuf0
+        val cur = if (magUseBuf0) magBuf0 else magBuf1
+        if (cur != null && !cur.isRecycled && cur.width == w && cur.height == h) return cur
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        if (magUseBuf0) { magBuf0 = b } else { magBuf1 = b }
+        return b
+    }
+
+    private fun recycleMagBuffers() {
+        magImage.setImageBitmap(null)
+        magBuf0?.recycle(); magBuf0 = null
+        magBuf1?.recycle(); magBuf1 = null
+    }
+
     /**
      * The exact screen-space source rectangle the currently-shown magnified image was cropped from.
      * The service sets this each frame so a tap can be mapped through the very same rect that was
@@ -488,6 +516,7 @@ class OverlayKeyView(
 
     override fun onDetachedFromWindow() {
         clearLongPress()
+        recycleMagBuffers()
         super.onDetachedFromWindow()
     }
 
