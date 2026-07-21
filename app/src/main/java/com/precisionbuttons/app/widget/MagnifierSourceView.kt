@@ -5,15 +5,14 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.view.View
 
 /**
  * The on-screen outline of a magnify zone's SOURCE region — the part of the screen that the paired
  * zone shows zoomed-in. It is drawn in the zone's pair colour so it is obvious which source feeds
  * which zone. In normal use it is a display-only outline (the service makes its window
- * non-touchable); while editing it gains a corner resize handle and a label chip and its window is
- * touchable so the user can drag it (move the source) or resize it (change the zoom).
+ * non-touchable); while editing it gains a corner resize handle and its window is touchable so the
+ * user can drag it (move the source) or resize it (change the zoom).
  *
  * The window is grown by [pad] on every side so the resize handle can straddle the box's corner;
  * the outline itself is drawn inset by [pad], so it sits on the exact same pixels in both modes
@@ -23,7 +22,6 @@ import android.view.View
 class MagnifierSourceView(
     context: Context,
     var color: Int,
-    var label: String,
     private val pad: Float
 ) : View(context) {
 
@@ -51,12 +49,6 @@ class MagnifierSourceView(
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFFFFF.toInt()
-        textSize = 12f * density
-        typeface = Typeface.DEFAULT_BOLD
-    }
-    private val labelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val cornerRadius = 8f * density
 
     private fun boxRect(): RectF = RectF(pad, pad, width - pad, height - pad)
@@ -80,21 +72,6 @@ class MagnifierSourceView(
         canvas.drawRoundRect(r, cornerRadius, cornerRadius, strokePaint)
 
         if (!editing) return
-
-        // Label chip (top-left, just inside the box) so the source is tied to its zone by name too.
-        if (label.isNotEmpty()) {
-            val padX = 6f * density
-            val padY = 3f * density
-            val tw = labelPaint.measureText(label)
-            val fm = labelPaint.fontMetrics
-            val chipH = (fm.bottom - fm.top) + padY * 2
-            val chipW = tw + padX * 2
-            val cl = r.left + 2f * density
-            val ct = r.top + 2f * density
-            labelBgPaint.color = c
-            canvas.drawRoundRect(cl, ct, cl + chipW, ct + chipH, 6f * density, 6f * density, labelBgPaint)
-            canvas.drawText(label, cl + padX, ct + padY - fm.top, labelPaint)
-        }
 
         // Corner resize handle straddling the bottom-right corner.
         handlePaint.color = c

@@ -127,6 +127,10 @@ class OverlayKeyView(
     // Reused so [applyConfig] (called continuously while dragging customize sliders) mutates one
     // drawable instead of allocating a new one each frame.
     private val bodyBg = GradientDrawable()
+    // Drawn as the body's FOREGROUND (on top of the magnified image) so the magnify pair-colour
+    // border is visible over the opaque zoomed bitmap, which fills the body and would otherwise
+    // cover a background stroke.
+    private val magBorder = GradientDrawable().apply { setColor(0x00000000) }
 
     init {
         label.gravity = Gravity.CENTER
@@ -222,14 +226,19 @@ class OverlayKeyView(
         // carried a translucent alpha.
         bodyBg.setColor(config.backgroundColor or 0xFF000000.toInt())
         bodyBg.cornerRadius = config.cornerRadius * density
+        // The magnified image (an opaque child filling the body) would cover a background stroke, so
+        // in magnify mode the pair-colour border is drawn as the body's FOREGROUND (on top of the
+        // image). Edit mode still gets the white background stroke; plain buttons get none.
+        val pair = (if (config.targetColor != 0) config.targetColor else config.backgroundColor) or 0xFF000000.toInt()
         if (editMode) bodyBg.setStroke((2 * density).toInt(), 0xFFFFFFFF.toInt())
-        else if (magnifyMode) {
-            // Match the source box: a thick border in the zone's pair colour (an explicit
-            // targetColor, or the auto-assigned backgroundColor) so it's obvious which source feeds
-            // this zone.
-            val pair = (if (config.targetColor != 0) config.targetColor else config.backgroundColor) or 0xFF000000.toInt()
-            bodyBg.setStroke((3 * density).toInt(), pair)
-        } else bodyBg.setStroke(0, 0)
+        else bodyBg.setStroke(0, 0)
+        if (magnifyMode) {
+            magBorder.cornerRadius = config.cornerRadius * density
+            magBorder.setStroke((3 * density).toInt(), pair)
+            body.foreground = magBorder
+        } else {
+            body.foreground = null
+        }
         // Magnify zones render an opaque image, so keep the body fully opaque regardless of the
         // per-key opacity slider (which governs a plain button's translucency).
         body.alpha = if (magnifyMode) 1f else (config.opacity.coerceIn(15, 100)) / 100f

@@ -645,7 +645,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         keyViews.forEach { kv ->
             if (!kv.magnifyMode) return@forEach
             val src = magSourceRectFor(kv, sw, sh) ?: return@forEach
-            val box = MagnifierSourceView(this, pairColor(kv.config), kv.config.label, padPx)
+            val box = MagnifierSourceView(this, pairColor(kv.config), padPx)
             box.editing = editMode
             val w = (src.width() + 2 * padPx).toInt()
             val h = (src.height() + 2 * padPx).toInt()
@@ -945,6 +945,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         controlHub?.let { hub ->
             val lp = controlHubParams
             if (lp != null && hub.isAttachedToWindow && windowContains(lp, x, y)) covering += hub to lp
+        }
+        // Source-box outlines sit right on a zone's source region — exactly where a magnify tap is
+        // injected. Even though they're non-touchable, the system clamps their occlusion to ~0.8,
+        // which trips the tapjacking guard and drops the injected tap. Dim them for the injection.
+        sourceBoxes.forEach { sb ->
+            if (sb.view.isAttachedToWindow && windowContains(sb.lp, x, y)) covering += sb.view as View to sb.lp
         }
         return covering
     }
