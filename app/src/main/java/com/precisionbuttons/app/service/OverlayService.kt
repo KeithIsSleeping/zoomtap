@@ -86,6 +86,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var magnifyMode = false
     private var magnifyLoopActive = false
     private val magnifyTick = Runnable { pumpMagnify() }
+    // While a capture is in flight our own overlay windows are momentarily hidden so the screenshot
+    // contains only the real screen beneath them (never our zones/markers), preventing the loupe
+    // from magnifying our own UI. A failsafe restores them if a capture callback never arrives.
+    private var captureHidden = false
+    private val captureRestoreFailsafe = Runnable { setCaptureHidden(false) }
 
     // Rotation can settle a frame or two after onConfigurationChanged, and some devices only fire a
     // display change (not a config change) for a 180 flip. A DisplayListener re-lays-out the overlay
@@ -429,6 +434,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun stopMagnifyLoop() {
         magnifyLoopActive = false
         handler.removeCallbacks(magnifyTick)
+        handler.removeCallbacks(captureRestoreFailsafe)
+        setCaptureHidden(false)
         // Clear any stale frames so a re-enable doesn't flash the old image.
         keyViews.forEach { it.setMagnified(null) }
     }
@@ -447,17 +454,91 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             handler.postDelayed(magnifyTick, delay)
             return
         }
-        // Ask for a frame no faster than the refresh interval (with headroom under the rate limit).
-        svc!!.captureScreen(minIntervalMs = (delay - 60).coerceAtLeast(220L)) { bmp ->
-            if (bmp != null) {
-                runCatching { applyMagnifyFrame(bmp) }
-                bmp.recycle()
+        // Hide our own overlay windows for the capture ONLY when a source region overlaps one of our
+        // overlays (a zone or the hub) — otherwise the screenshot is already clean and we skip the
+        // hide, so the common layout never flickers. While editing we never hide (avoids chrome
+        // flicker as the user drags).
+        val hideForClean = !editMode && magNeedsCleanCapture()
+        if (hideForClean) setCaptureHidden(true)
+        // Let the compositor present the hidden frame (~2 frames) before grabbing the shot.
+        handler.postDelayed({
+            if (!magnifyLoopActive) { setCaptureHidden(false); return@postDelayed }
+            svc!!.captureScreen(minIntervalMs = (delay - 80).coerceAtLeast(160L)) { bmp ->
+                // Restore our overlays the instant the shot is back (before cropping) to keep any
+                // blink as short as possible when a hide was needed.
+                setCaptureHidden(false)
+                if (bmp != null) {
+                    runCatching { applyMagnifyFrame(bmp) }
+                    bmp.recycle()
+                }
+                if (magnifyLoopActive) handler.postDelayed(magnifyTick, delay)
             }
-            if (magnifyLoopActive) handler.postDelayed(magnifyTick, delay)
-        }
+        }, if (hideForClean) 33L else 0L)
+    }
+
+    /**
+     * Toggles the visibility of every one of our overlay windows for the duration of a screenshot,
+     * so the capture reflects only the underlying screen. Uses INVISIBLE (keeps window/layout, just
+     * doesn't draw) and a failsafe timer so a dropped capture callback can't leave things hidden.
+     */
+    private fun setCaptureHidden(hidden: Boolean) {
+        if (captureHidden == hidden) return
+        captureHidden = hidden
+        val vis = if (hidden) View.INVISIBLE else View.VISIBLE
+        keyViews.forEach { it.visibility = vis }
+        viewMarkers.forEach { it.view.visibility = vis }
+        controlHub?.visibility = vis
+        compositeScrim?.visibility = vis
+        handler.removeCallbacks(captureRestoreFailsafe)
+        if (hidden) handler.postDelayed(captureRestoreFailsafe, 800L)
     }
 
     private val magnifyPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+    /**
+     * The screen-space source rectangle a zone magnifies: the destination rect divided by the zoom,
+     * centred on the target (or screen centre if unset), clamped fully on-screen. Rendering and the
+     * tap mapping both go through this so what is shown and where a tap lands always agree.
+     */
+    private fun magSourceRectFor(view: OverlayKeyView, sw: Int, sh: Int): android.graphics.RectF? {
+        val cfg = view.config
+        val rect = view.bodyScreenRect()
+        val destW = rect.width()
+        val destH = rect.height()
+        if (destW <= 0 || destH <= 0) return null
+        val zoom = cfg.zoom.coerceAtLeast(1.1f)
+        val (cxs, cys) = if (cfg.targetX >= 0 && cfg.targetY >= 0) {
+            naturalToScreen(cfg.targetX, cfg.targetY)
+        } else {
+            (sw / 2) to (sh / 2)
+        }
+        val srcWs = destW / zoom
+        val srcHs = destH / zoom
+        val slx = (cxs - srcWs / 2f).coerceIn(0f, (sw - srcWs).coerceAtLeast(0f))
+        val sty = (cys - srcHs / 2f).coerceIn(0f, (sh - srcHs).coerceAtLeast(0f))
+        return android.graphics.RectF(slx, sty, slx + srcWs, sty + srcHs)
+    }
+
+    /**
+     * True if any zone's source region overlaps one of our own opaque overlays (a zone destination
+     * or the control hub) — i.e. the loupe would otherwise magnify our own UI. Only then do we hide
+     * overlays for the capture; in the common case (sources over clear screen) we skip the hide and
+     * avoid any flicker.
+     */
+    private fun magNeedsCleanCapture(): Boolean {
+        val zones = keyViews.filter { it.magnifyMode }
+        if (zones.isEmpty()) return false
+        val (sw, sh) = screenSize()
+        val dests = zones.map { it.bodyScreenRect() }
+        val hub = controlHubParams?.let { android.graphics.Rect(it.x, it.y, it.x + it.width, it.y + it.height) }
+        for (z in zones) {
+            val src = magSourceRectFor(z, sw, sh) ?: continue
+            val srcR = android.graphics.Rect().also { src.round(it) }
+            if (dests.any { android.graphics.Rect.intersects(it, srcR) }) return true
+            if (hub != null && android.graphics.Rect.intersects(hub, srcR)) return true
+        }
+        return false
+    }
 
     /** Crops each magnify zone's source region out of [full] and pushes the zoomed result in. */
     private fun applyMagnifyFrame(full: Bitmap) {
@@ -468,27 +549,18 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val scaleY = full.height.toFloat() / sh
         keyViews.forEach { view ->
             if (!view.magnifyMode) return@forEach
-            val cfg = view.config
             val rect = view.bodyScreenRect()
             val destW = rect.width()
             val destH = rect.height()
             if (destW <= 0 || destH <= 0) return@forEach
-            val zoom = cfg.zoom.coerceAtLeast(1.1f)
-            // Source region (screen px), centred on the target; unset targets fall back to centre.
-            val (cxs, cys) = if (cfg.targetX >= 0 && cfg.targetY >= 0) {
-                naturalToScreen(cfg.targetX, cfg.targetY)
-            } else {
-                (sw / 2) to (sh / 2)
-            }
-            val srcWs = destW / zoom
-            val srcHs = destH / zoom
-            // Convert the source rect into bitmap pixels and clamp inside the frame.
-            var l = ((cxs - srcWs / 2f) * scaleX).toInt()
-            var t = ((cys - srcHs / 2f) * scaleY).toInt()
-            val bw = (srcWs * scaleX).toInt().coerceAtLeast(2)
-            val bh = (srcHs * scaleY).toInt().coerceAtLeast(2)
-            l = l.coerceIn(0, (full.width - bw).coerceAtLeast(0))
-            t = t.coerceIn(0, (full.height - bh).coerceAtLeast(0))
+            // One shared source rect (screen px) drives both the crop and the tap mapping.
+            val src = magSourceRectFor(view, sw, sh) ?: return@forEach
+            view.magSourceRect = src
+            // Convert that screen-space rect into bitmap pixels for the crop.
+            val l = (src.left * scaleX).toInt().coerceIn(0, (full.width - 2).coerceAtLeast(0))
+            val t = (src.top * scaleY).toInt().coerceIn(0, (full.height - 2).coerceAtLeast(0))
+            val bw = (src.width() * scaleX).toInt().coerceIn(2, full.width - l)
+            val bh = (src.height() * scaleY).toInt().coerceIn(2, full.height - t)
             val out = runCatching {
                 Bitmap.createBitmap(destW, destH, Bitmap.Config.ARGB_8888).also { dst ->
                     Canvas(dst).drawBitmap(
@@ -584,21 +656,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val cy: Float
         if (magnifyMode) {
             // Map the touch fraction within the zoomed zone back to the matching source point.
+            // Use the exact source rect the current frame was cropped from, so the tap lands on the
+            // same pixel the user sees. Fall back to deriving it if no frame has been shown yet.
             val view = keyViews.firstOrNull { it.config.id == config.id } ?: return
-            val rect = view.bodyScreenRect()
-            val destW = rect.width()
-            val destH = rect.height()
-            if (destW <= 0 || destH <= 0) return
-            val zoom = config.zoom.coerceAtLeast(1.1f)
-            val srcWs = destW / zoom
-            val srcHs = destH / zoom
-            val (cxs, cys) = if (config.targetX >= 0 && config.targetY >= 0) {
-                naturalToScreen(config.targetX, config.targetY)
-            } else {
-                val (sw, sh) = screenSize(); (sw / 2) to (sh / 2)
+            val src = view.magSourceRect ?: run {
+                val (sw, sh) = screenSize()
+                magSourceRectFor(view, sw, sh) ?: return
             }
-            cx = (cxs - srcWs / 2f) + fx * srcWs
-            cy = (cys - srcHs / 2f) + fy * srcHs
+            cx = src.left + fx * src.width()
+            cy = src.top + fy * src.height()
         } else if (config.targetX >= 0 && config.targetY >= 0) {
             // Targets are stored in the natural frame; translate to current screen coords for the tap.
             val (sx, sy) = naturalToScreen(config.targetX, config.targetY)
@@ -1063,6 +1129,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun refreshViewMarkers() {
         removeViewMarkers()
         if (editMode) return
+        // In magnify mode the source is shown live inside each zone, so a live-screen crosshair at
+        // every source is redundant — and worse, it would sit over the exact region we capture,
+        // forcing us to hide overlays (and flicker) on every frame. Suppress them here; the source
+        // is still adjustable in edit mode via the draggable target markers.
+        if (magnifyMode) return
         val density = resources.displayMetrics.density
         keyViews.forEach { kv ->
             val c = kv.config

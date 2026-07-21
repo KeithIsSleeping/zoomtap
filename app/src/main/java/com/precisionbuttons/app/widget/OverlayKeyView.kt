@@ -95,6 +95,14 @@ class OverlayKeyView(
         magImage.setImageBitmap(bmp)
     }
 
+    /**
+     * The exact screen-space source rectangle the currently-shown magnified image was cropped from.
+     * The service sets this each frame so a tap can be mapped through the very same rect that was
+     * rendered (identical clamping/rounding), keeping the tap point pixel-aligned with what the user
+     * sees. Null until the first frame is applied.
+     */
+    var magSourceRect: android.graphics.RectF? = null
+
     private val density = resources.displayMetrics.density
     private val minSizePx = (64 * density).toInt()
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
