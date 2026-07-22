@@ -83,14 +83,16 @@ class MagnifierSourceView(
     /** The inner rectangle that exactly matches the captured source region (window inset by [pad]). */
     private fun cropRect(): RectF = cropRectTmp.apply { set(pad, pad, width - pad, height - pad) }
 
-    /**
-     * The rectangle the outline is drawn on: pushed OUT into the padding ring (a fraction of [pad]
-     * beyond the crop rect) so no outline pixels ever fall inside the captured region. This lets a
-     * screenshot of the source region come back clean without hiding the box each frame, which is
-     * what makes fast/continuous refresh flicker-free.
-     */
+    // The outline is drawn just OUTSIDE the crop rect by this gap, so it hugs the real magnified
+    // region (they line up on screen) while keeping every outline pixel out of the captured area —
+    // otherwise the dashed border would be mirrored into the zone (live capture) or baked into a
+    // screenshot. A tight gap (a hair over the stroke width) keeps the drawn box aligned with what
+    // the zone actually shows at any zoom.
+    private val outlineGap = strokePaint.strokeWidth
+
+    /** The rectangle the dashed outline is drawn on: the crop rect expanded outward by [outlineGap]. */
     private fun outlineRect(): RectF {
-        val o = pad * 0.45f
+        val o = (pad - outlineGap).coerceAtLeast(0f)
         return outlineRectTmp.apply { set(o, o, width - o, height - o) }
     }
 

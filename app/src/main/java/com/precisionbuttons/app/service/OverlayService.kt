@@ -174,6 +174,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // One colored source-region outline per magnify zone (see MagnifierSourceView). Shown whenever
     // magnify mode is on; draggable/resizable only while editing.
     private val sourceBoxes = mutableListOf<SourceBox>()
+    // Invisible margin around a source box's window: enough to hold the corner resize handle just
+    // outside the tightly-hugging outline. The outline (and crop) sit [magSourcePadPx] inside the
+    // window, so this must exceed the max drawn handle radius (16dp) plus the outline gap.
+    private val magSourcePadPx by lazy { 20f * resources.displayMetrics.density }
     private var keyMenu: View? = null
     private var customizePanel: View? = null
     private var nameDialog: View? = null
@@ -785,7 +789,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         removeSourceBoxes()
         if (!magnifyMode || buttonsHidden) return
         val (sw, sh) = screenSize()
-        val padPx = 14 * resources.displayMetrics.density
+        val padPx = magSourcePadPx
         keyViews.forEach { kv ->
             if (!kv.magnifyMode) return@forEach
             val src = magSourceRectFor(kv, sw, sh) ?: return@forEach
@@ -822,7 +826,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun attachSourceBoxTouch(box: SourceBox, zone: OverlayKeyView) {
         val density = resources.displayMetrics.density
         val slop = 8 * density
-        val padPx = 14 * density
+        val padPx = magSourcePadPx
         box.view.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -1034,18 +1038,33 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     override fun onKeyZoomBy(view: OverlayKeyView, config: KeyConfig, factor: Float) {
-        if (!view.magnifyMode) return
+        if (!view.magnifyMode || profileLocked) return
         val newZoom = (config.zoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
         if (newZoom == config.zoom) return
         // Update the live view's config so the next crop uses it. Live frames re-crop every frame, so
-        // the zoom is responsive; we avoid persisting or rebuilding the source-box window per event
-        // (that happens once on commit) to keep the pinch smooth.
+        // the zoomed CONTENT changes immediately; on the screenshot fallback, kick a refresh.
         config.zoom = newZoom
+        // Move/resize the paired source outline in place so the drawn target box tracks the zoom in
+        // real time (and stays aligned with what the zone shows) instead of only snapping on release.
+        updateSourceBoxGeometryFor(view)
         if (!liveActive) requestMagnifyRefresh(0L)
     }
 
+    /** Repositions/resizes a zone's source outline window to its current source rect, in place. */
+    private fun updateSourceBoxGeometryFor(view: OverlayKeyView) {
+        val entry = sourceBoxes.firstOrNull { it.config.id == view.config.id } ?: return
+        val (sw, sh) = screenSize()
+        val src = magSourceRectFor(view, sw, sh) ?: return
+        val padPx = magSourcePadPx
+        entry.lp.width = (src.width() + 2 * padPx).toInt()
+        entry.lp.height = (src.height() + 2 * padPx).toInt()
+        entry.lp.x = (src.left - padPx).toInt()
+        entry.lp.y = (src.top - padPx).toInt()
+        if (entry.view.isAttachedToWindow) runCatching { wm.updateViewLayout(entry.view, entry.lp) }
+    }
+
     override fun onKeyZoomCommit(view: OverlayKeyView, config: KeyConfig) {
-        if (!view.magnifyMode) return
+        if (!view.magnifyMode || profileLocked) return
         // Persist the pinched zoom and rebuild the paired source outline at its new size, once.
         val list = KeyStore.load(this)
         list.firstOrNull { it.id == config.id }?.let {
