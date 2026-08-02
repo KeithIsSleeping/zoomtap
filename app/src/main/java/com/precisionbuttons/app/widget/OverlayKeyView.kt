@@ -464,10 +464,10 @@ class OverlayKeyView(
             val lp = params ?: return@setOnTouchListener false
             val masked = event.actionMasked
             if (masked == MotionEvent.ACTION_DOWN) { pinchLatched = false; scaling = false }
-            // A second finger on a magnify zone starts a pinch that adjusts its zoom, overriding
-            // move/tap/long-press for the rest of the gesture. Disabled when the profile is locked
-            // (locking means "don't change anything") — the leftover finger just does nothing.
-            if (magnifyMode && !locked) {
+            // A second finger on a magnify zone starts a pinch that adjusts its zoom. Editing action
+            // only: allowed in edit mode, and never on a locked profile. In normal mode a two-finger
+            // touch does nothing here (so a stray second finger can't change the zoom while using it).
+            if (magnifyMode && editMode && !locked) {
                 when (masked) {
                     MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount >= 2) {
                         scaling = true
