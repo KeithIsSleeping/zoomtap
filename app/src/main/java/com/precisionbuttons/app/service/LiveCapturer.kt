@@ -26,7 +26,7 @@ import android.os.Looper
  */
 class LiveCapturer(
     private val context: Context,
-    private val onFrame: (Bitmap) -> Unit,
+    private val onFrame: (bmp: Bitmap, contentW: Int, contentH: Int) -> Unit,
     private val onStopped: () -> Unit
 ) {
     private var projection: MediaProjection? = null
@@ -137,9 +137,13 @@ class LiveCapturer(
             bmp!!.copyPixelsFromBuffer(plane.buffer)
             frameInFlight = true
             frameInFlightSince = android.os.SystemClock.uptimeMillis()
+            // Capture the exact content dims that produced THIS frame, so the consumer's crop scale
+            // always matches the frame it's handed (never a stale service-side size during a resize).
+            val cw = width
+            val ch = height
             mainHandler.post {
                 try {
-                    if (running) onFrame(bmp!!)
+                    if (running) onFrame(bmp!!, cw, ch)
                 } finally {
                     // Main thread is done reading the shared bitmap; allow the next frame.
                     frameInFlight = false
@@ -160,9 +164,14 @@ class LiveCapturer(
     /**
      * Resizes the capture to a new display size (e.g. after a rotation). Without this, the
      * VirtualDisplay keeps producing frames at the size it was created with, so a portrait→landscape
-     * flip leaves the mirror letterboxed and scaled into the old aspect ratio — the crop then
-     * stretches and its coordinates no longer line up with the screen. We resize the VirtualDisplay
-     * and point it at a fresh, correctly-sized ImageReader so frames match the current screen again.
+     * flip leaves the mirror letterboxed and scaled into the old aspect ratio — the crop then pulls
+     * from the wrong screen region (its coordinates no longer line up with the source outline).
+     *
+     * We fully RECREATE the VirtualDisplay + ImageReader at the new size rather than calling
+     * VirtualDisplay.resize()/setSurface(): on an AUTO_MIRROR display those don't reliably re-fit the
+     * mirrored content to the new surface (it stays letterboxed into the old aspect on many devices),
+     * whereas a freshly created auto-mirror display always mirrors the current screen cleanly and
+     * screen-aligned. The MediaProjection token is reused (only the virtual display is remade).
      *
      * Runs on the capture thread so it can't race [onImage]; no-op if not running or size unchanged.
      */
@@ -172,14 +181,29 @@ class LiveCapturer(
         handler.post {
             if (!running) return@post
             if (w == width && h == height) return@post
-            val vd = virtualDisplay ?: return@post
+            val proj = projection ?: return@post
             val newReader = runCatching {
                 ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
             }.getOrNull() ?: return@post
             newReader.setOnImageAvailableListener({ r -> onImage(r) }, handler)
-            val old = imageReader
-            runCatching { vd.resize(w, h, densityDpi) }
-            runCatching { vd.setSurface(newReader.surface) }
+            val newVd = runCatching {
+                proj.createVirtualDisplay(
+                    "pb-live",
+                    w, h, densityDpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    newReader.surface,
+                    null,
+                    handler
+                )
+            }.getOrNull()
+            if (newVd == null) {
+                // Couldn't remake it; keep the old display running rather than going black.
+                runCatching { newReader.close() }
+                return@post
+            }
+            val oldVd = virtualDisplay
+            val oldReader = imageReader
+            virtualDisplay = newVd
             imageReader = newReader
             width = w
             height = h
@@ -187,7 +211,8 @@ class LiveCapturer(
             // recycled while the main thread is still reading it. It clears itself when the in-flight
             // consumer finishes (or via the stale-gate safety), and the next image rebuilds the
             // bitmap at the new size.
-            runCatching { old?.close() }
+            runCatching { oldVd?.release() }
+            runCatching { oldReader?.close() }
         }
     }
 

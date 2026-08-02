@@ -327,6 +327,19 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private val settleRelayout = Runnable { applyDisplayChange() }
 
     /**
+     * Cheap per-frame guard (called from the live crop) that detects a rotation change the framework
+     * callbacks may have missed — notably a 180° flip between the two landscape orientations, where
+     * the screen dimensions don't change so onConfigurationChanged/onDisplayChanged often don't fire.
+     * If the rotation moved since the last handled one, run the same relayout the callbacks would.
+     */
+    private fun syncRotationIfChanged() {
+        val r = displayRotation()
+        if (r == lastRotation) return
+        lastRotation = r
+        handleDisplayChange()
+    }
+
+    /**
      * Re-applies overlay geometry for the current rotation. Keys and the live-screen crosshairs are
      * repositioned in place (updateViewLayout) so they never flicker; the draggable edit crosshairs
      * (shown only while editing) are rebuilt, which is uncommon during rotation.
@@ -339,13 +352,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         // Zones moved with the rotation, so the held magnified frame and source outlines are now
         // stale — reposition the source boxes and re-capture once.
         refreshSourceBoxes()
-        // The live capture's VirtualDisplay was created at the pre-rotation size; resize it to the
-        // new screen so live frames match the current aspect ratio (otherwise the crop stretches and
-        // its coordinates drift). liveCaptureW/H feed the crop's scale, so update them together.
+        // The live capture's VirtualDisplay was created at the pre-rotation size; recreate it at the
+        // new screen size so live frames mirror the current orientation cleanly (see resize). The
+        // crop's content dims now come from each frame, so nothing to update here besides the size.
         if (liveActive) {
             val (sw, sh) = screenSize()
-            liveCaptureW = sw
-            liveCaptureH = sh
             liveCapturer?.resize(sw, sh, resources.displayMetrics.densityDpi)
         }
         requestMagnifyRefresh(180L)
@@ -571,9 +582,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val dpi = resources.displayMetrics.densityDpi
         val cap = LiveCapturer(
             this,
-            onFrame = { bmp ->
+            onFrame = { bmp, contentW, contentH ->
                 if (magnifyActive && !buttonsHidden) {
-                    applyFrame(bmp, cap0W(), cap0H())
+                    // Use the exact content dims that produced this frame (not the service-side
+                    // liveCaptureW/H, which can lag during an async rotation resize).
+                    applyFrame(bmp, contentW, contentH)
                     // A live frame is showing, so the zones must be visible (they may have been left
                     // invisible from the pre-first-frame state or a reload). Idempotent + cheap.
                     ensureMagnifyZonesVisible()
@@ -581,9 +594,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             },
             onStopped = { onProjectionStopped() }
         )
-        // capture size = screen size, so content dims equal the screen; store for crop scaling.
-        liveCaptureW = sw
-        liveCaptureH = sh
         val ok = cap.start(resultCode, data, sw, sh, dpi)
         if (ok) {
             liveCapturer = cap
@@ -597,11 +607,6 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             requestMagnifyRefresh(0L)
         }
     }
-
-    private var liveCaptureW = 0
-    private var liveCaptureH = 0
-    private fun cap0W() = liveCaptureW
-    private fun cap0H() = liveCaptureH
 
     private fun onProjectionDenied() {
         projectionRequested = false
@@ -923,6 +928,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
      */
     private fun applyFrame(full: Bitmap, contentW: Int, contentH: Int) {
         if (contentW <= 0 || contentH <= 0) return
+        // The live crop reads the current rotation every frame, but the source-box windows and key
+        // positions only move on a display-change callback. A 180° flip (e.g. landscape 90↔270)
+        // keeps the screen dimensions identical, so onConfigurationChanged/onDisplayChanged may not
+        // fire — which would leave the boxes at the old orientation while the crop silently follows
+        // the new one (crop right, box stale). Poll here so any rotation change repositions overlays.
+        syncRotationIfChanged()
         val (sw, sh) = screenSize()
         // Map screen coordinates into the captured content's pixel space.
         val scaleX = contentW.toFloat() / sw
