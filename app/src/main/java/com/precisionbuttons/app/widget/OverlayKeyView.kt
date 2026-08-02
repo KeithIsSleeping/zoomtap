@@ -241,11 +241,15 @@ class OverlayKeyView(
         val h = if (turned) config.width else config.height
         lp.width = w + 2 * pad
         lp.height = h + 2 * pad
-        // Translate the key's natural-frame centre into screen space, then place the window so the
-        // body centre lands there.
-        val (scx, scy) = pointNaturalToScreen(config.x + config.width / 2, config.y + config.height / 2)
-        lp.x = scx - w / 2 - pad
-        lp.y = scy - h / 2 - pad
+        // Place the body by mapping its natural-frame CORNERS into screen space and taking the
+        // top-left, rather than mapping the centre and subtracting half the size. Mapping the centre
+        // rounds twice (config.width/2 then w/2 with integer division), so for odd-dimension zones
+        // 2*floor(w/2) != w and the button lands ~1px off after a rotation. Mapping the actual
+        // corners is exact, so a key stays on the same physical pixels across orientations.
+        val (ax, ay) = pointNaturalToScreen(config.x, config.y)
+        val (bx, by) = pointNaturalToScreen(config.x + config.width, config.y + config.height)
+        lp.x = minOf(ax, bx) - pad
+        lp.y = minOf(ay, by) - pad
         if (isAttachedToWindow) runCatching { wm?.updateViewLayout(this, lp) }
     }
 

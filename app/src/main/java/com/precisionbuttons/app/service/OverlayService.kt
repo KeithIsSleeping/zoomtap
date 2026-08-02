@@ -427,7 +427,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     // --- Rotation mapping -----------------------------------------------------
     // 0 and 180 share the portrait frame (buttons stay in the same relative spot upside-down);
-    // 90/270 rotate physically so a portrait point maps to its rotated screen location. Sizes fixed.
+    // 90 and 270 physically rotate the display in opposite directions, so a portrait point maps to
+    // its rotated screen location differently for each. Sizes fixed; width/height swap at 90/270.
 
     private fun displayRotation(): Int {
         @Suppress("DEPRECATION")
@@ -443,15 +444,20 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun naturalToScreen(xn: Int, yn: Int): Pair<Int, Int> {
         val (wn, hn) = naturalDims()
         return when (displayRotation()) {
-            Surface.ROTATION_90, Surface.ROTATION_270 -> yn to (wn - xn)
+            // 90 and 270 are 180 apart, so they must use opposite mappings (sharing one flips one
+            // landscape orientation to the wrong side). wn = short edge, hn = long edge.
+            Surface.ROTATION_90 -> yn to (wn - xn)
+            Surface.ROTATION_270 -> (hn - yn) to xn
             else -> xn to yn
         }
     }
 
     private fun screenToNatural(xs: Int, ys: Int): Pair<Int, Int> {
-        val (wn, _) = naturalDims()
+        val (wn, hn) = naturalDims()
         return when (displayRotation()) {
-            Surface.ROTATION_90, Surface.ROTATION_270 -> (wn - ys) to xs
+            // Inverses of the naturalToScreen cases above.
+            Surface.ROTATION_90 -> (wn - ys) to xs
+            Surface.ROTATION_270 -> ys to (hn - xs)
             else -> xs to ys
         }
     }
