@@ -1039,36 +1039,46 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onKeyZoomBy(view: OverlayKeyView, config: KeyConfig, factor: Float) {
         if (!view.magnifyMode || profileLocked) return
-        val newZoom = (config.zoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
-        if (newZoom == config.zoom) return
-        // Update the live view's config so the next crop uses it. Live frames re-crop every frame, so
-        // the zoomed CONTENT changes immediately; on the screenshot fallback, kick a refresh.
-        config.zoom = newZoom
-        // Move/resize the paired source outline in place so the drawn target box tracks the zoom in
-        // real time (and stays aligned with what the zone shows) instead of only snapping on release.
-        updateSourceBoxGeometryFor(view)
-        if (!liveActive) requestMagnifyRefresh(0L)
-    }
-
-    /** Repositions/resizes a zone's source outline window to its current source rect, in place. */
-    private fun updateSourceBoxGeometryFor(view: OverlayKeyView) {
-        val entry = sourceBoxes.firstOrNull { it.config.id == view.config.id } ?: return
+        // Pinch magnifies the SAME source region more, rather than shrinking the captured area. Since
+        // magnification = zone size / source size, we scale the ZONE (the output window) and the zoom
+        // by the same factor: that holds the source region fixed while showing it bigger / smaller.
         val (sw, sh) = screenSize()
-        val src = magSourceRectFor(view, sw, sh) ?: return
-        val padPx = magSourcePadPx
-        entry.lp.width = (src.width() + 2 * padPx).toInt()
-        entry.lp.height = (src.height() + 2 * padPx).toInt()
-        entry.lp.x = (src.left - padPx).toInt()
-        entry.lp.y = (src.top - padPx).toInt()
-        if (entry.view.isAttachedToWindow) runCatching { wm.updateViewLayout(entry.view, entry.lp) }
+        val maxZone = minOf(sw, sh).toFloat()
+        val minZone = 64f * resources.displayMetrics.density
+        val w = config.width.toFloat()
+        val h = config.height.toFloat()
+        if (w <= 0f || h <= 0f || config.zoom <= 0f) return
+        // Clamp the pinch factor so neither the zoom nor either zone dimension runs past its limits,
+        // keeping them all in lockstep (which is what keeps the source region constant).
+        val lo = maxOf(MIN_ZOOM / config.zoom, minZone / w, minZone / h)
+        val hi = minOf(MAX_ZOOM / config.zoom, maxZone / w, maxZone / h)
+        if (lo > hi) return
+        val f = factor.coerceIn(lo, hi)
+        if (kotlin.math.abs(f - 1f) < 0.0005f) return
+        // Grow/shrink about the zone's centre so it doesn't drift while pinching.
+        val cx = config.x + config.width / 2
+        val cy = config.y + config.height / 2
+        config.width = (w * f).toInt()
+        config.height = (h * f).toInt()
+        config.zoom = (config.zoom * f).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        config.x = cx - config.width / 2
+        config.y = cy - config.height / 2
+        view.reapplyGeometry()
+        // The source region is unchanged (zone and zoom moved together), so the source outline stays
+        // put — no need to touch it here. Live frames re-crop every frame; kick the screenshot path.
+        if (!liveActive) requestMagnifyRefresh(0L)
     }
 
     override fun onKeyZoomCommit(view: OverlayKeyView, config: KeyConfig) {
         if (!view.magnifyMode || profileLocked) return
-        // Persist the pinched zoom and rebuild the paired source outline at its new size, once.
+        // Persist the pinched zone size + zoom (the source region is defined by these).
         val list = KeyStore.load(this)
         list.firstOrNull { it.id == config.id }?.let {
             it.zoom = config.zoom
+            it.width = config.width
+            it.height = config.height
+            it.x = config.x
+            it.y = config.y
             KeyStore.save(this, list)
         }
         if (magnifyMode) {
