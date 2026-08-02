@@ -157,6 +157,11 @@ class OverlayKeyView(
     // In magnify mode this shows a zoomed-in live-ish image of the zone's source region; the tap on
     // it is mapped back to the matching source point and dispatched for real. GONE otherwise.
     private val magImage = ImageView(context)
+    // A small, semi-transparent corner chip naming the zone in magnify mode (the full-body [label]
+    // would cover the zoomed image, so it's hidden then). Non-intrusive: top-left, wrap-content,
+    // rounded translucent backing so it stays readable over any content without obscuring it.
+    private val magLabel = TextView(context)
+    private val magLabelBg = GradientDrawable()
     private val cornerHandle = View(context)
     private val rightHandle = View(context)
     private val bottomHandle = View(context)
@@ -179,6 +184,24 @@ class OverlayKeyView(
         magImage.visibility = GONE
         body.addView(magImage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         body.addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        // Corner name chip for magnify zones: small, translucent, top-left, on top of the image.
+        magLabel.includeFontPadding = false
+        magLabel.maxLines = 1
+        magLabel.ellipsize = android.text.TextUtils.TruncateAt.END
+        magLabel.visibility = GONE
+        magLabelBg.cornerRadius = 6f * density
+        magLabelBg.setColor(0xAA000000.toInt())
+        magLabel.background = magLabelBg
+        val chipPadH = (6 * density).toInt()
+        val chipPadV = (2 * density).toInt()
+        magLabel.setPadding(chipPadH, chipPadV, chipPadH, chipPadV)
+        body.addView(
+            magLabel,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
+                val m = (4 * density).toInt()
+                setMargins(m, m, m, m)
+            }
+        )
         // Body is always inset by edgePadPx so the window size is identical in run and edit mode
         // (handles occupy the inset only while editing) — toggling never resizes/moves the window.
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
@@ -286,6 +309,18 @@ class OverlayKeyView(
         label.text = config.label
         label.setTextColor(config.textColor)
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize.toFloat())
+        // Magnify-zone name chip: shown only in magnify mode when the zone is named. Kept small and
+        // translucent so it labels the zone without covering the zoomed content.
+        val name = config.label.trim()
+        if (magnifyMode && name.isNotEmpty()) {
+            magLabel.text = name
+            magLabel.setTextColor(0xFFFFFFFF.toInt())
+            // Cap the chip text well below the button label size so it stays a subtle hint.
+            magLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize.coerceIn(9, 13).toFloat())
+            magLabel.visibility = VISIBLE
+        } else {
+            magLabel.visibility = GONE
+        }
         positionCornerHandle()
     }
 
