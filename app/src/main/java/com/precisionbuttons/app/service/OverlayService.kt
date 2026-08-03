@@ -60,6 +60,7 @@ import com.precisionbuttons.app.databinding.DialogKeyEditorBinding
 import com.precisionbuttons.app.model.KeyConfig
 import com.precisionbuttons.app.model.Profile
 import com.precisionbuttons.app.widget.OverlayKeyView
+import com.precisionbuttons.app.widget.ConnectorView
 import com.precisionbuttons.app.widget.MagnifierSourceView
 import com.precisionbuttons.app.widget.TargetCrosshairView
 import java.util.UUID
@@ -182,6 +183,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // outside the tightly-hugging outline. The outline (and crop) sit [magSourcePadPx] inside the
     // window, so this must exceed the max drawn handle radius (16dp) plus the outline gap.
     private val magSourcePadPx by lazy { 20f * resources.displayMetrics.density }
+    // Edit-mode dotted "zoom indicator" lines linking each source box to its paired zone.
+    private var connectorOverlay: ConnectorView? = null
     private var keyMenu: View? = null
     private var customizePanel: View? = null
     private var nameDialog: View? = null
@@ -442,6 +445,22 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             wm.defaultDisplay.getRealMetrics(dm)
             dm.widthPixels to dm.heightPixels
         }
+    }
+
+    /** Status-bar height in px, so a top-docked panel can clear the clock/icons. */
+    private fun statusBarHeightPx(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else (24 * resources.displayMetrics.density).toInt()
+    }
+
+    /**
+     * Width for a top-docked popup panel: capped so it doesn't stretch to a full, hard-to-scan line
+     * on wide/landscape screens, but never wider than the screen (portrait keeps it near-full-width).
+     */
+    private fun panelWidthPx(): Int {
+        val screenW = screenSize().first
+        val maxW = (460 * resources.displayMetrics.density).toInt()
+        return minOf(screenW, maxW)
     }
 
     // --- Rotation mapping -----------------------------------------------------
@@ -842,6 +861,58 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun removeSourceBoxes() {
         sourceBoxes.forEach { runCatching { wm.removeView(it.view) } }
         sourceBoxes.clear()
+        removeConnectors()
+    }
+
+    // --- Connector lines: dotted "zoom indicator" links between source boxes and their zones -------
+
+    private fun removeConnectors() {
+        connectorOverlay?.let { runCatching { wm.removeView(it) } }
+        connectorOverlay = null
+    }
+
+    /** The current source→zone links, read live so the connector lines track boxes as they move. */
+    private fun buildConnectorLinks(): List<ConnectorView.Link> {
+        val padPx = magSourcePadPx
+        val links = ArrayList<ConnectorView.Link>(sourceBoxes.size)
+        sourceBoxes.forEach { box ->
+            val kv = keyViews.firstOrNull { it.config.id == box.config.id && it.magnifyMode }
+                ?: return@forEach
+            val src = android.graphics.RectF(
+                box.lp.x + padPx,
+                box.lp.y + padPx,
+                box.lp.x + box.lp.width - padPx,
+                box.lp.y + box.lp.height - padPx
+            )
+            val zr = kv.bodyScreenRect()
+            val dst = android.graphics.RectF(zr.left.toFloat(), zr.top.toFloat(), zr.right.toFloat(), zr.bottom.toFloat())
+            links.add(ConnectorView.Link(src, dst, pairColor(kv.config)))
+        }
+        return links
+    }
+
+    /**
+     * Shows the dotted connector lines while editing magnify zones (so it's clear which source feeds
+     * which zone), and removes them otherwise. The overlay reads positions live each frame, so the
+     * lines stay glued to boxes as they're dragged/resized.
+     */
+    private fun refreshConnectors() {
+        val show = editMode && magnifyMode && !buttonsHidden && sourceBoxes.isNotEmpty()
+        if (!show) { removeConnectors(); return }
+        if (connectorOverlay != null) return
+        val view = ConnectorView(this).apply { provider = { buildConnectorLinks() } }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.LEFT }
+        connectorOverlay = view
+        runCatching { wm.addView(view, lp) }
     }
 
     /**
@@ -884,6 +955,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             sourceBoxes.add(entry)
             runCatching { wm.addView(box, lp) }
         }
+        // Add/refresh the edit-mode connector lines now that the boxes exist.
+        refreshConnectors()
     }
 
     /** Wires drag (move source) and corner-resize (change zoom) for an editable source box. */
@@ -2915,11 +2988,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xFA17171B.toInt())
+                // Top-docked: square top edge (flush with the screen top), rounded bottom corners.
                 cornerRadii = floatArrayOf(
-                    dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(),
-                    0f, 0f, 0f, 0f
+                    0f, 0f, 0f, 0f,
+                    dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat()
                 )
+                setColor(0xFA17171B.toInt())
             }
             elevation = dp(16).toFloat()
         }
@@ -2927,7 +3001,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(14), dp(12), dp(6))
+            // Extra top padding clears the status bar so the title isn't under the clock/icons.
+            setPadding(dp(20), statusBarHeightPx() + dp(10), dp(12), dp(6))
         }
         val title = TextView(this).apply {
             text = "Customize"
@@ -3168,13 +3243,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            panelWidthPx(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM
+            // Docked to the TOP of the screen (reclaims that real estate), centered and width-capped
+            // so it doesn't stretch full-width on landscape.
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
 
@@ -3197,7 +3274,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         // reveal it.
         container.post {
             val sh = screenSize().second
-            val maxH = (sh * 0.72f).toInt()
+            val maxH = (sh * 0.82f).toInt()
             if (container.height > maxH) {
                 val svParams = binding.root.layoutParams
                 svParams.height = (maxH - header.height - footer.height)
@@ -3265,13 +3342,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 setColor(0xFA17171B.toInt())
+                // Top-docked: square top edge, rounded bottom corners.
                 cornerRadii = floatArrayOf(
-                    dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(),
-                    0f, 0f, 0f, 0f
+                    0f, 0f, 0f, 0f,
+                    dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat()
                 )
             }
             elevation = dp(16).toFloat()
-            setPadding(dp(20), dp(8), dp(20), dp(16))
+            // Extra top padding clears the status bar so the title isn't under the clock/icons.
+            setPadding(dp(20), statusBarHeightPx() + dp(8), dp(20), dp(16))
         }
 
         val header = LinearLayout(this).apply {
@@ -3467,13 +3546,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         updateTargetSample()
 
         val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            panelWidthPx(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.BOTTOM }
+        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL }
 
         container.setOnTouchListener { _, e ->
             if (e.action == MotionEvent.ACTION_OUTSIDE) { commitTargetDraft(); removeCustomizePanel() }
