@@ -427,7 +427,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun reloadKeys() {
         injecting = false
         profileLocked = KeyStore.isActiveLocked(this)
-        magnifyMode = KeyStore.isMagnifyModeEnabled(this)
+        // This app is magnify-only: every zone is a magnification loupe that forwards taps to its
+        // source point. The old plain coloured tap-button mode has been removed.
+        magnifyMode = true
         removeAllKeyViews()
         KeyStore.load(this).filter { it.enabled }.forEach { addKeyView(it) }
         setEditMode(editMode)

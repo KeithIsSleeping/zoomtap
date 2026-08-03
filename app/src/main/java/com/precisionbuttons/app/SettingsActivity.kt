@@ -39,15 +39,6 @@ class SettingsActivity : AppCompatActivity() {
             KeyStore.setHideOnHomeEnabled(this, checked)
         }
 
-        binding.magnifyModeSwitch.isChecked = KeyStore.isMagnifyModeEnabled(this)
-        binding.magnifyModeSwitch.setOnCheckedChangeListener { _, checked ->
-            KeyStore.setMagnifyModeEnabled(this, checked)
-            // Re-render the running overlay so zones switch between magnifier and plain button.
-            if (com.precisionbuttons.app.service.OverlayService.isRunning) {
-                com.precisionbuttons.app.service.OverlayService.refresh(this)
-            }
-        }
-
         binding.liveVideoSwitch.isChecked = KeyStore.isLiveVideoEnabled(this)
         binding.liveVideoSwitch.setOnCheckedChangeListener { _, checked ->
             KeyStore.setLiveVideoEnabled(this, checked)

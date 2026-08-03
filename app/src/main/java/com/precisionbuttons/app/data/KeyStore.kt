@@ -21,7 +21,6 @@ object KeyStore {
     private const val KEY_HUB_Y = "hub_y"
     private const val KEY_HAPTICS = "haptics_enabled"
     private const val KEY_HIDE_ON_HOME = "hide_on_home_enabled"
-    private const val KEY_MAGNIFY_MODE = "magnify_mode_enabled"
     private const val KEY_MAGNIFY_REFRESH_MS = "magnify_refresh_ms"
     private const val KEY_LIVE_VIDEO = "magnify_live_video"
 
@@ -220,18 +219,6 @@ object KeyStore {
 
     fun setHideOnHomeEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_HIDE_ON_HOME, enabled).apply()
-    }
-
-    /**
-     * Whether the overlay renders its zones as live magnification loupes (default on for this fork):
-     * each zone shows a zoomed image of its source region and a tap is forwarded to the matching
-     * source point. When off, zones behave as plain tap buttons.
-     */
-    fun isMagnifyModeEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_MAGNIFY_MODE, true)
-
-    fun setMagnifyModeEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_MAGNIFY_MODE, enabled).apply()
     }
 
     /** How often (ms) the magnified images refresh. Floored to respect the screenshot rate limit. */
