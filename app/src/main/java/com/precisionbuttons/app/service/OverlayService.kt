@@ -122,6 +122,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private var liveVideoWanted = false
     private var liveCapturer: LiveCapturer? = null
     private var projectionRequested = false
+    // True while live-video mode has lost (or been denied) screen capture. In this state we do NOT
+    // fall back to screenshots or show empty zones — the zones are hidden and the notification offers
+    // a one-tap resume. Cleared once capture is granted again.
+    private var capturePaused = false
     private val liveActive: Boolean get() = liveCapturer?.isRunning == true
     // While a capture is in flight the specific overlay windows a source sits under are momentarily
     // hidden so the screenshot contains only the real screen there (never our zones), preventing the
@@ -276,6 +280,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 KeyAccessibilityService.instance?.collapseNotificationShade()
                 if (editMode) setEditMode(false)
                 setButtonsHidden(!buttonsHidden)
+            }
+            ACTION_RESUME_CAPTURE -> {
+                KeyAccessibilityService.instance?.collapseNotificationShade()
+                resumeCapture()
             }
             ACTION_ADD -> {
                 // Notification actions can occasionally double-deliver; debounce so one tap adds one
@@ -528,23 +536,26 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     // --- Magnify-zone capture (live video, else screenshot) -------------------
 
-    /** Activates magnify mode. Starts the live feed if enabled/granted, else the screenshot path. */
+    /**
+     * Activates magnify mode. There are two explicit, user-selected sources and NO automatic
+     * fallback between them (a fallback would look like a bug): live video (MediaProjection) or a
+     * screenshot interval. Whichever the setting selects is the only path used.
+     */
     private fun startMagnify() {
         magnifyActive = true
         magnifyNeedsReveal = true
+        capturePaused = false
         liveVideoWanted = KeyStore.isLiveVideoEnabled(this)
+        // Switching to (or already in) screenshot mode: make sure no live feed is left running from a
+        // previous session, so the two modes never overlap.
+        if (!liveVideoWanted && liveActive) stopLive()
         refreshSourceBoxes()
         if (liveVideoWanted) {
-            if (liveActive) {
-                // Projection already running (e.g. profile reload): just resume feeding zones.
-                revealMagnifyZones()
-            } else {
-                // Ask for consent (once). Until granted, show a screenshot frame so zones aren't blank.
-                requestProjection()
-                requestMagnifyRefresh(0L)
-            }
+            // Live-video mode: the ONLY source is the projection feed. No screenshot gap-fill — zones
+            // stay hidden until the first real frame arrives. Request consent if not already granted.
+            if (liveActive) revealMagnifyZones() else requestProjection()
         } else {
-            // Zones were added invisible (see addKeyView); reveal happens after the first frame lands.
+            // Screenshot-interval mode (explicit choice): the ONLY source is periodic screenshots.
             requestMagnifyRefresh(0L)
         }
     }
@@ -553,6 +564,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         magnifyActive = false
         magnifyRefreshScheduled = false
         magnifyNeedsReveal = false
+        capturePaused = false
         handler.removeCallbacks(magnifyCaptureRunnable)
         handler.removeCallbacks(captureRestoreFailsafe)
         restoreCaptureHidden()
@@ -597,32 +609,70 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val ok = cap.start(resultCode, data, sw, sh, dpi)
         if (ok) {
             liveCapturer = cap
-            // The live feed supersedes the screenshot loop; stop scheduling screenshots.
+            capturePaused = false
+            // The live feed is the only source in this mode; ensure no screenshot loop is pending.
             handler.removeCallbacks(magnifyCaptureRunnable)
+            // Restore the source outlines (removed while paused) and reveal on the first frame.
+            refreshSourceBoxes()
             revealMagnifyZones()
             updateNotification()
         } else {
-            // Couldn't start; fall back to the screenshot path.
-            liveVideoWanted = false
-            requestMagnifyRefresh(0L)
+            // Couldn't start the projection feed. No screenshot fallback (live mode is explicit):
+            // pause the zones and let the user resume from the notification.
+            enterCapturePaused()
         }
     }
 
     private fun onProjectionDenied() {
         projectionRequested = false
-        // User declined: fall back to the screenshot path for this session.
-        liveVideoWanted = false
-        if (magnifyActive) requestMagnifyRefresh(0L)
+        // User declined consent. Live-video mode has no screenshot fallback: pause + offer resume.
+        if (magnifyActive && magnifyMode && liveVideoWanted) enterCapturePaused()
     }
 
     private fun onProjectionStopped() {
         stopLive()
-        // Projection ended mid-session: fall back to screenshots so zones keep updating.
-        if (magnifyActive && magnifyMode) {
-            liveVideoWanted = false
-            requestMagnifyRefresh(0L)
-        }
+        // Projection ended mid-session (expired, revoked, or the user stopped casting). No screenshot
+        // fallback: pause the zones and let the user resume from the notification.
+        if (magnifyActive && magnifyMode && liveVideoWanted) enterCapturePaused()
         updateNotification()
+    }
+
+    /**
+     * Enters the "capture paused" state used when live-video mode loses or is denied screen capture.
+     * We deliberately do NOT fall back to screenshots or leave empty zones on screen — the magnify
+     * zones and their source outlines are hidden, and the notification offers a one-tap resume that
+     * re-requests consent. This keeps the failure explicit instead of a confusing silent degrade.
+     */
+    private fun enterCapturePaused() {
+        projectionRequested = false
+        magnifyNeedsReveal = true
+        val wasPaused = capturePaused
+        capturePaused = true
+        // Never leave a zone showing a stale/empty frame; hide the zones and their outlines.
+        keyViews.forEach { if (it.magnifyMode) { it.setMagnified(null); it.visibility = View.INVISIBLE } }
+        removeSourceBoxes()
+        updateNotification()
+        if (!wasPaused) {
+            Toast.makeText(
+                this,
+                "Screen capture ended \u2014 tap the notification to resume",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    /** Resumes live capture after a pause by re-requesting projection consent. */
+    private fun resumeCapture() {
+        if (!magnifyActive || !magnifyMode) return
+        if (!liveVideoWanted) return
+        capturePaused = false
+        updateNotification()
+        if (liveActive) {
+            refreshSourceBoxes()
+            revealMagnifyZones()
+        } else {
+            requestProjection()
+        }
     }
 
     private fun stopLive() {
@@ -635,7 +685,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
      * magnify mode is off, the buttons are hidden, or a live feed is active (which supersedes it).
      */
     private fun requestMagnifyRefresh(delayMs: Long) {
-        if (!magnifyActive || buttonsHidden || liveActive) return
+        // Screenshot path only. Never runs in live-video mode (no fallback), nor while inactive,
+        // hidden, or when the live feed is already delivering frames.
+        if (!magnifyActive || buttonsHidden || liveActive || liveVideoWanted) return
         // Debounce: always cancel any pending capture and reschedule. During a rapid tap burst each
         // tap pushes the capture out, so we capture once after tapping settles instead of hitching
         // mid-burst (a capture hides the source boxes and does per-zone bitmap work).
@@ -645,12 +697,13 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     /**
-     * Captures one screenshot and pushes a fresh zoomed crop into each zone. Used as the fallback
-     * pixel source when live video is off or unavailable; when live, [applyFrame] is fed directly.
+     * Captures one screenshot and pushes a fresh zoomed crop into each zone. This is the pixel source
+     * for the explicit "screenshot interval" mode ONLY (never a fallback for live-video mode).
      */
     private fun captureMagnifyOnce() {
         magnifyRefreshScheduled = false
-        if (!magnifyActive || liveActive) return
+        // Screenshot-interval mode only; live-video mode never takes screenshots.
+        if (!magnifyActive || liveActive || liveVideoWanted) return
         val svc = KeyAccessibilityService.instance
         val active = magnifyMode && !buttonsHidden && svc != null && keyViews.any { it.magnifyMode }
         if (!active) { revealMagnifyZones(); return }
@@ -662,7 +715,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val hideForClean = toHide.isNotEmpty()
         if (hideForClean) applyCaptureHidden(toHide)
         val reschedule = {
-            if (magnifyLive && magnifyActive && !buttonsHidden && !editMode && !liveActive) {
+            if (magnifyLive && magnifyActive && !buttonsHidden && !editMode && !liveActive && !liveVideoWanted) {
                 magnifyRefreshScheduled = true
                 handler.removeCallbacks(magnifyCaptureRunnable)
                 handler.postDelayed(magnifyCaptureRunnable, liveIntervalMs)
@@ -677,8 +730,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 if (bmp != null) {
                     runCatching { applyMagnifyFrame(bmp) }
                     bmp.recycle()
+                    // Reveal only after a real frame is in place (never an empty zone).
+                    revealMagnifyZones()
                 }
-                revealMagnifyZones()
                 reschedule()
             }
         }, if (hideForClean) 33L else 0L)
@@ -3625,18 +3679,27 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val editLabel = if (editMode) R.string.action_done else R.string.action_edit
-        val hideLabel = if (buttonsHidden) R.string.action_show else R.string.action_hide
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.notification_title))
-            .setContentText(getString(R.string.notification_text))
             .setOngoing(true)
-            .setContentIntent(openIntent)
-            .addAction(0, getString(editLabel), action(ACTION_TOGGLE_EDIT, 1))
-            .addAction(0, getString(hideLabel), action(ACTION_HIDE, 4))
-            .addAction(0, getString(R.string.action_stop), action(ACTION_STOP, 3))
-            .build()
+        if (capturePaused) {
+            // Live capture was lost/denied: make the failure explicit and offer a one-tap resume
+            // (tapping the notification body or the Resume action re-requests screen capture).
+            builder.setContentText(getString(R.string.notification_capture_paused))
+                .setContentIntent(action(ACTION_RESUME_CAPTURE, 5))
+                .addAction(0, getString(R.string.action_resume), action(ACTION_RESUME_CAPTURE, 5))
+                .addAction(0, getString(R.string.action_stop), action(ACTION_STOP, 3))
+        } else {
+            val editLabel = if (editMode) R.string.action_done else R.string.action_edit
+            val hideLabel = if (buttonsHidden) R.string.action_show else R.string.action_hide
+            builder.setContentText(getString(R.string.notification_text))
+                .setContentIntent(openIntent)
+                .addAction(0, getString(editLabel), action(ACTION_TOGGLE_EDIT, 1))
+                .addAction(0, getString(hideLabel), action(ACTION_HIDE, 4))
+                .addAction(0, getString(R.string.action_stop), action(ACTION_STOP, 3))
+        }
+        return builder.build()
     }
 
     companion object {
@@ -3707,6 +3770,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         const val ACTION_HIDE = "com.precisionbuttons.app.HIDE"
         const val ACTION_ADD = "com.precisionbuttons.app.ADD"
         const val ACTION_STOP = "com.precisionbuttons.app.STOP"
+        const val ACTION_RESUME_CAPTURE = "com.precisionbuttons.app.RESUME_CAPTURE"
         const val ACTION_PROJECTION_GRANTED = "com.precisionbuttons.app.PROJECTION_GRANTED"
         const val ACTION_PROJECTION_DENIED = "com.precisionbuttons.app.PROJECTION_DENIED"
         private const val EXTRA_RESULT_CODE = "result_code"

@@ -292,7 +292,11 @@ class OverlayKeyView(
         // fill fully opaque regardless of any alpha stored in the colour. This keeps a key's look in
         // sync with the customize panel's opacity slider, including older saved keys whose colour
         // carried a translucent alpha.
-        bodyBg.setColor(config.backgroundColor or 0xFF000000.toInt())
+        // In magnify mode the zoomed image fills the body and the pair colour is shown by the
+        // foreground border, so keep the background TRANSPARENT: a missing/absent frame then shows
+        // nothing (see-through) instead of a solid colour block that looks like a bug. Plain buttons
+        // still use their configured background colour.
+        bodyBg.setColor(if (magnifyMode) 0x00000000 else (config.backgroundColor or 0xFF000000.toInt()))
         bodyBg.cornerRadius = config.cornerRadius * density
         // The magnified image (an opaque child filling the body) would cover a background stroke, so
         // in magnify mode the pair-colour border is drawn as the body's FOREGROUND (on top of the

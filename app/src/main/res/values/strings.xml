@@ -10,6 +10,8 @@
     <string name="action_hide">Hide</string>
     <string name="action_show">Show</string>
     <string name="action_stop">Exit</string>
+    <string name="action_resume">Resume</string>
+    <string name="notification_capture_paused">Screen capture ended \u2014 tap to resume</string>
     <string name="accessibility_description">Lets Precision Buttons tap the screen for you. No taps happen unless you press a button. It never reads your screen content or personal data.</string>
     <string name="accessibility_disclosure_title">Enable tap gestures</string>
     <string name="accessibility_disclosure_message">Precision Buttons uses Android\'s Accessibility service to tap the screen at positions you choose.\n\n\u2022 It does NOT read any text, app content, or personal data on your screen.\n\u2022 It does NOT act on its own \u2014 a tap only happens when you press one of your buttons.\n\u2022 Nothing is collected, stored, or sent anywhere.\n\nNext, turn on \u201CPrecision Buttons\u201D in Accessibility settings.</string>
@@ -25,5 +27,5 @@
     <string name="settings_magnify_mode_title">Magnify zones</string>
     <string name="settings_magnify_mode_summary">Zones show a zoomed image of another part of the screen. Tapping a zone taps the matching spot for real. Turn off for plain tap buttons.</string>
     <string name="settings_live_video_title">Live video</string>
-    <string name="settings_live_video_summary">Zones update as smooth live video instead of a slow refreshing image. Asks to start recording once per session and shows a recording indicator. Turn off to use the slower screenshot mode.</string>
+    <string name="settings_live_video_summary">Magnification source. On: smooth live video (asks to start recording once per session and shows a recording indicator). Off: a slower screenshot interval that needs no recording. These are two separate modes \u2014 the app never switches between them on its own.</string>
 </resources>
