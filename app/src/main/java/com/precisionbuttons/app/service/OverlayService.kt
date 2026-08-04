@@ -571,6 +571,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         // previous session, so the two modes never overlap.
         if (!liveVideoWanted && liveActive) stopLive()
         refreshSourceBoxes()
+        // Nothing to magnify yet (e.g. a brand-new/empty profile, or the last zone was deleted): don't
+        // start any capture. In particular, don't request MediaProjection consent — prompting the user
+        // to share their screen when there's nothing to show is confusing. Capture (re)starts the
+        // moment a zone is added, since that goes through reloadKeys -> startMagnify again.
+        if (keyViews.none { it.magnifyMode }) return
         if (liveVideoWanted) {
             // Live-video mode: the ONLY source is the projection feed. No screenshot gap-fill — zones
             // stay hidden until the first real frame arrives. Request consent if not already granted.
