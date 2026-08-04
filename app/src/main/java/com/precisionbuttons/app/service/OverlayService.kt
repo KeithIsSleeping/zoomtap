@@ -2933,17 +2933,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     private fun deleteKey(config: KeyConfig) {
-        if (KeyStore.load(this).size <= 1) {
-            Toast.makeText(
-                this,
-                "Can\u2019t delete the last button \u2014 a profile needs at least one",
-                Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
+        removeKeyMenu()
         KeyStore.delete(this, config.id)
         reloadKeys()
-        Toast.makeText(this, "Deleted \u201C${config.label}\u201D", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Deleted \u201C${config.label}\u201D \u2014 add a new one from the hub or notification", Toast.LENGTH_SHORT).show()
     }
 
     // --- In-overlay customize panel ------------------------------------------
