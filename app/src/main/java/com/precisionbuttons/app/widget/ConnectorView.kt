@@ -34,10 +34,20 @@ class ConnectorView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val links = provider()
+        if (links.isEmpty()) return
+        // Render the lines UNDER every box: clip out each source box and zone rect so a line is only
+        // painted in the gaps between boxes (it appears to pass behind them, not over them). Even
+        // though this connector window sits on top, the clip makes the lines tuck under our elements.
+        canvas.save()
+        for (link in links) {
+            canvas.clipOutRect(link.src)
+            canvas.clipOutRect(link.dst)
+        }
         for (link in links) drawLink(canvas, link)
+        canvas.restore()
         // Keep the lines glued to boxes while they're dragged/resized. This view only exists in edit
         // mode, so the per-frame invalidate is bounded to that transient state.
-        if (isAttachedToWindow && links.isNotEmpty()) postInvalidateOnAnimation()
+        if (isAttachedToWindow) postInvalidateOnAnimation()
     }
 
     // Scratch buffers for the 8 corner points (4 source + 4 zone) and the convex-hull walk. Reused
