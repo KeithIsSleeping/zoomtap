@@ -41,7 +41,7 @@ class ProfileAdapter(
         with(holder.binding) {
             profileName.text = profile.name.ifBlank { "(unnamed)" }
             val count = profile.keys.size
-            val noun = if (count == 1) "button" else "buttons"
+            val noun = if (count == 1) "zone" else "zones"
             profileMeta.text = if (active) "$count $noun \u00B7 Active" else "$count $noun"
             profileMeta.setTextColor(if (active) cyan else 0xFFB0B0C0.toInt())
 

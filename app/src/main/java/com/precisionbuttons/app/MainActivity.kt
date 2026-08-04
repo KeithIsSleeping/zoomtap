@@ -244,7 +244,7 @@ class MainActivity : AppCompatActivity() {
 
         val active = KeyStore.activeProfile(this)
         val count = active.keys.size
-        val noun = if (count == 1) "button" else "buttons"
+        val noun = if (count == 1) "zone" else "zones"
         val cyan = 0xFF00E5FF.toInt()
         val green = 0xFF4CAF50.toInt()
         val amber = 0xFFFFB300.toInt()
@@ -345,7 +345,7 @@ class MainActivity : AppCompatActivity() {
         OverlayService.enterEdit(this)
         Toast.makeText(
             this,
-            "Editing \u201C${profile.name}\u201D \u2014 drag to move, long-press a button for options",
+            "Editing \u201C${profile.name}\u201D \u2014 drag to move, long-press a zone for options",
             Toast.LENGTH_LONG
         ).show()
         moveTaskToBack(true)
@@ -354,7 +354,7 @@ class MainActivity : AppCompatActivity() {
     private fun showProfileMenu(profile: Profile, anchor: View) {
         val canDelete = KeyStore.loadProfiles(this).size > 1
         PopupMenu(this, anchor).apply {
-            menu.add(0, 1, 0, "Edit buttons")
+            menu.add(0, 1, 0, "Edit zones")
             menu.add(0, 2, 1, "Rename")
             menu.add(0, 3, 2, "Duplicate")
             menu.add(0, 4, 3, "Delete").isEnabled = canDelete
@@ -399,7 +399,7 @@ class MainActivity : AppCompatActivity() {
     private fun confirmDeleteProfile(profile: Profile) {
         AlertDialog.Builder(this)
             .setTitle("Delete profile")
-            .setMessage("Delete \u201C${profile.name}\u201D and its ${profile.keys.size} button(s)?")
+            .setMessage("Delete \u201C${profile.name}\u201D and its ${profile.keys.size} zone(s)?")
             .setPositiveButton("Delete") { _, _ ->
                 KeyStore.deleteProfile(this, profile.id)
                 refreshServiceIfRunning()
