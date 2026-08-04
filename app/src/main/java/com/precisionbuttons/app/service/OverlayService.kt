@@ -1238,7 +1238,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     private fun performTap(config: KeyConfig, fx: Float = 0.5f, fy: Float = 0.5f, durationMs: Long = 40L) {
         val service = KeyAccessibilityService.instance
         if (service == null) {
-            Toast.makeText(this, "Enable Precision Buttons accessibility in Settings", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Enable ZoomTap accessibility in Settings", Toast.LENGTH_SHORT).show()
             return
         }
         val cx: Float
@@ -1974,9 +1974,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
         hub.setImageDrawable(getDrawable(if (editMode) R.drawable.ic_pencil else R.drawable.ic_hub))
         hub.contentDescription = when {
-            editMode -> "Precision Buttons \u2014 editing"
-            buttonsHidden -> "Precision Buttons \u2014 buttons hidden"
-            else -> "Precision Buttons controls"
+            editMode -> "ZoomTap \u2014 editing"
+            buttonsHidden -> "ZoomTap \u2014 zones hidden"
+            else -> "ZoomTap controls"
         }
     }
 
@@ -2167,8 +2167,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             item("\u2197\uFE0E", "Open app", false) { openApp() }
             item("\u2715", "Exit", true) {
                 showConfirmDialog(
-                    "Stop Precision Buttons",
-                    "This hides all buttons and stops the overlay. Your profiles are kept.",
+                    "Stop ZoomTap",
+                    "This hides all zones and stops the overlay. Your profiles are kept.",
                     "Stop"
                 ) { exitOverlay() }
             }
@@ -2196,8 +2196,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             item("\u2197\uFE0E", "Open app", false) { openApp() }
             item("\u2715", "Exit", true) {
                 showConfirmDialog(
-                    "Stop Precision Buttons",
-                    "This hides all buttons and stops the overlay. Your profiles are kept.",
+                    "Stop ZoomTap",
+                    "This hides all zones and stops the overlay. Your profiles are kept.",
                     "Stop"
                 ) { exitOverlay() }
             }

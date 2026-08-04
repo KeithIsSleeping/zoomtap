@@ -3,37 +3,33 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Scaled to keep the crosshair ticks inside the adaptive-icon safe zone -->
-    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.82" android:scaleY="0.82">
+    <!-- Magnifier ("ZoomTap"): a loupe whose lens frames a tap ripple. Scaled to the safe zone. -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.86" android:scaleY="0.86">
 
-        <!-- Outer ring r=33: faint glow halo + bright stroke -->
-        <path android:pathData="M21,54 a33,33 0 1,0 66,0 a33,33 0 1,0 -66,0"
-            android:strokeColor="#00FFFF" android:strokeWidth="9" android:strokeAlpha="0.18" />
-        <path android:pathData="M21,54 a33,33 0 1,0 66,0 a33,33 0 1,0 -66,0"
-            android:strokeColor="#00FFFF" android:strokeWidth="5" android:strokeAlpha="0.35" />
-        <path android:pathData="M21,54 a33,33 0 1,0 66,0 a33,33 0 1,0 -66,0"
-            android:strokeColor="#00FFFF" android:strokeWidth="2.5" />
+        <!-- Handle: soft glow then bright stroke, pointing to the lower-right -->
+        <path android:pathData="M62,62 L82,82"
+            android:strokeColor="#22D3EE" android:strokeWidth="15" android:strokeAlpha="0.18" android:strokeLineCap="round" />
+        <path android:pathData="M62,62 L82,82"
+            android:strokeColor="#22D3EE" android:strokeWidth="9" android:strokeLineCap="round" />
+        <path android:pathData="M62,62 L82,82"
+            android:strokeColor="#67E8F9" android:strokeWidth="3.5" android:strokeLineCap="round" />
 
-        <!-- Inner ring r=24 -->
-        <path android:pathData="M30,54 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
-            android:strokeColor="#00FFFF" android:strokeWidth="6" android:strokeAlpha="0.18" />
-        <path android:pathData="M30,54 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
-            android:strokeColor="#00FFFF" android:strokeWidth="2" />
+        <!-- Lens fill so the ripple reads clearly, then glow + bright ring -->
+        <path android:pathData="M20,44 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
+            android:fillColor="#0B2B33" />
+        <path android:pathData="M20,44 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
+            android:strokeColor="#22D3EE" android:strokeWidth="10" android:strokeAlpha="0.16" />
+        <path android:pathData="M20,44 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
+            android:strokeColor="#22D3EE" android:strokeWidth="5.5" />
+        <path android:pathData="M20,44 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
+            android:strokeColor="#A5F3FC" android:strokeWidth="2" android:strokeAlpha="0.9" />
 
-        <!-- Crosshair ticks N/S/E/W: glow + bright -->
-        <path android:pathData="M54,12 L54,22 M54,86 L54,96 M12,54 L22,54 M86,54 L96,54"
-            android:strokeColor="#00FFFF" android:strokeWidth="8" android:strokeAlpha="0.20" android:strokeLineCap="round" />
-        <path android:pathData="M54,12 L54,22 M54,86 L54,96 M12,54 L22,54 M86,54 L96,54"
-            android:strokeColor="#00FFFF" android:strokeWidth="3" android:strokeLineCap="round" />
-
-        <!-- Joystick button: soft shadow, base, glossy top, highlight -->
-        <path android:pathData="M38,55 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0"
-            android:fillColor="#000000" android:fillAlpha="0.35" />
-        <path android:pathData="M38,52 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0"
-            android:fillColor="#FF0055" android:strokeColor="#FF4488" android:strokeWidth="2" />
-        <path android:pathData="M38,48 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0"
-            android:fillColor="#FF2266" />
-        <path android:pathData="M44,44 a5,4 0 1,0 10,0 a5,4 0 1,0 -10,0"
-            android:fillColor="#FFB3CC" android:fillAlpha="0.85" />
+        <!-- Tap ripple inside the lens: an outer ring + a solid centre dot -->
+        <path android:pathData="M30,44 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0"
+            android:strokeColor="#67E8F9" android:strokeWidth="2.5" android:strokeAlpha="0.55" />
+        <path android:pathData="M38,44 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0"
+            android:fillColor="#FF2D78" />
+        <path android:pathData="M40.5,41.5 a2.5,2 0 1,0 5,0 a2.5,2 0 1,0 -5,0"
+            android:fillColor="#FFC2D6" android:fillAlpha="0.9" />
     </group>
 </vector>

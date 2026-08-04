@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity() {
             // Permanently denied: point the user at the one toggle that re-enables the controls.
             Toast.makeText(
                 this,
-                "Enable notifications for Precision Buttons to see the overlay controls",
+                "Enable notifications for ZoomTap to see the overlay controls",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -196,7 +196,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showUpdateAvailableUi() {
         binding.updateTitle.text = "Update available"
-        binding.updateSubtitle.text = "A new version of Precision Buttons is ready"
+        binding.updateSubtitle.text = "A new version of ZoomTap is ready"
         binding.updateButton.text = "Update"
         binding.updateCard.visibility = View.VISIBLE
     }
@@ -434,7 +434,7 @@ class MainActivity : AppCompatActivity() {
         runCatching {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }.onFailure {
-            Toast.makeText(this, "Open Settings > Accessibility > Precision Buttons", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Open Settings > Accessibility > ZoomTap", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -491,7 +491,7 @@ class MainActivity : AppCompatActivity() {
         runCatching { startActivity(intent) }.onFailure {
             Toast.makeText(
                 this,
-                "Open Settings > Apps > Precision Buttons > Display over other apps",
+                "Open Settings > Apps > ZoomTap > Display over other apps",
                 Toast.LENGTH_LONG
             ).show()
         }

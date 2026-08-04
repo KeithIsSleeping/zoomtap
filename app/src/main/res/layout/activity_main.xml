@@ -34,7 +34,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:paddingTop="2dp"
-                android:text="Floating tap profiles"
+                android:text="Live magnifier zones"
                 android:textColor="@color/pb_on_surface_variant"
                 android:textSize="14sp" />
         </LinearLayout>

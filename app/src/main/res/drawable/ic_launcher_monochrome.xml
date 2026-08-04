@@ -3,15 +3,13 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Single-colour silhouette for themed icons; the system applies the tint. -->
-    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.82" android:scaleY="0.82">
-        <path android:pathData="M21,54 a33,33 0 1,0 66,0 a33,33 0 1,0 -66,0"
-            android:strokeColor="#000000" android:strokeWidth="3" />
-        <path android:pathData="M30,54 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
-            android:strokeColor="#000000" android:strokeWidth="2.5" />
-        <path android:pathData="M54,12 L54,22 M54,86 L54,96 M12,54 L22,54 M86,54 L96,54"
-            android:strokeColor="#000000" android:strokeWidth="3" android:strokeLineCap="round" />
-        <path android:pathData="M40,52 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0"
+    <!-- Single-colour magnifier silhouette for themed icons; the system applies the tint. -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.86" android:scaleY="0.86">
+        <path android:pathData="M62,62 L82,82"
+            android:strokeColor="#000000" android:strokeWidth="7" android:strokeLineCap="round" />
+        <path android:pathData="M20,44 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
+            android:strokeColor="#000000" android:strokeWidth="6" />
+        <path android:pathData="M38,44 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0"
             android:fillColor="#000000" />
     </group>
 </vector>

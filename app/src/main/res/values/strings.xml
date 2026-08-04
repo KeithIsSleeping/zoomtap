@@ -1,8 +1,8 @@
 <resources>
-    <string name="app_name">Precision Buttons</string>
-    <string name="overlay_channel_name">Precision Buttons Overlay</string>
-    <string name="notification_title">Precision Buttons is active</string>
-    <string name="notification_text">Tap Edit to move/resize buttons, or open the app.</string>
+    <string name="app_name">ZoomTap</string>
+    <string name="overlay_channel_name">ZoomTap Overlay</string>
+    <string name="notification_title">ZoomTap is active</string>
+    <string name="notification_text">Tap Edit to move/resize zones, or open the app.</string>
     <string name="action_edit">Edit</string>
     <string name="action_add">Add</string>
     <string name="action_done">Done</string>
@@ -12,9 +12,9 @@
     <string name="action_stop">Exit</string>
     <string name="action_resume">Resume</string>
     <string name="notification_capture_paused">Screen capture ended \u2014 tap to resume</string>
-    <string name="accessibility_description">Lets Precision Buttons tap the screen for you. No taps happen unless you press a button. It never reads your screen content or personal data.</string>
+    <string name="accessibility_description">Lets ZoomTap tap the screen for you. No taps happen unless you press a zone. It never reads your screen content or personal data.</string>
     <string name="accessibility_disclosure_title">Enable tap gestures</string>
-    <string name="accessibility_disclosure_message">Precision Buttons uses Android\'s Accessibility service to tap the screen at positions you choose.\n\n\u2022 It does NOT read any text, app content, or personal data on your screen.\n\u2022 It does NOT act on its own \u2014 a tap only happens when you press one of your buttons.\n\u2022 Nothing is collected, stored, or sent anywhere.\n\nNext, turn on \u201CPrecision Buttons\u201D in Accessibility settings.</string>
+    <string name="accessibility_disclosure_message">ZoomTap uses Android\'s Accessibility service to tap the screen at positions you choose.\n\n\u2022 It does NOT read any text, app content, or personal data on your screen.\n\u2022 It does NOT act on its own \u2014 a tap only happens when you press one of your zones.\n\u2022 Nothing is collected, stored, or sent anywhere.\n\nNext, turn on \u201CZoomTap\u201D in Accessibility settings.</string>
     <string name="action_allow">Open settings</string>
     <string name="action_no_thanks">No thanks</string>
     <string name="settings_title">Settings</string>
