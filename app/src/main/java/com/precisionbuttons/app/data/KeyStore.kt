@@ -23,6 +23,8 @@ object KeyStore {
     private const val KEY_HIDE_ON_HOME = "hide_on_home_enabled"
     private const val KEY_MAGNIFY_REFRESH_MS = "magnify_refresh_ms"
     private const val KEY_LIVE_VIDEO = "magnify_live_video"
+    // One-time migration flag: square existing zones' corners when the default changed to 0.
+    private const val KEY_SQUARE_CORNERS_MIGRATED = "square_corners_migrated"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -49,6 +51,39 @@ object KeyStore {
         writeProfiles(context, listOf(default), default.id)
     }
 
+    /**
+     * One-time migration: the default corner radius changed from rounded (24) to square (0). Zones
+     * created under the old default carry cornerRadius=24, so square every existing zone's corners
+     * once, then set a flag so later per-zone customization (via the corner-radius slider) is kept.
+     * Reads the raw profiles JSON directly to avoid recursing through [loadProfiles].
+     */
+    private fun migrateSquareCorners(context: Context) {
+        val p = prefs(context)
+        if (p.getBoolean(KEY_SQUARE_CORNERS_MIGRATED, false)) return
+        val raw = p.getString(KEY_PROFILES, null)
+        if (raw != null) {
+            try {
+                val arr = JSONArray(raw)
+                val profiles = mutableListOf<Profile>()
+                for (i in 0 until arr.length()) {
+                    val profile = Profile.fromJson(arr.getJSONObject(i))
+                    profile.keys.forEach { it.cornerRadius = 0 }
+                    profiles.add(profile)
+                }
+                val out = JSONArray()
+                profiles.forEach { out.put(it.toJson()) }
+                p.edit()
+                    .putString(KEY_PROFILES, out.toString())
+                    .putBoolean(KEY_SQUARE_CORNERS_MIGRATED, true)
+                    .apply()
+                return
+            } catch (e: Exception) {
+                // Fall through to just set the flag so we don't retry a corrupt payload each load.
+            }
+        }
+        p.edit().putBoolean(KEY_SQUARE_CORNERS_MIGRATED, true).apply()
+    }
+
     private fun writeProfiles(context: Context, profiles: List<Profile>, activeId: String) {
         val arr = JSONArray()
         profiles.forEach { arr.put(it.toJson()) }
@@ -60,6 +95,7 @@ object KeyStore {
 
     fun loadProfiles(context: Context): MutableList<Profile> {
         ensureMigrated(context)
+        migrateSquareCorners(context)
         val raw = prefs(context).getString(KEY_PROFILES, null) ?: return mutableListOf()
         val arr = try {
             JSONArray(raw)
