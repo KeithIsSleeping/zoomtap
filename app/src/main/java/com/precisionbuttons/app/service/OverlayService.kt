@@ -1005,10 +1005,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                         box.lp.width = newW.toInt()
                         box.lp.height = (innerH + 2 * padPx).toInt()
                         runCatching { wm.updateViewLayout(box.view, box.lp) }
+                        applySourceBoxLive(box, zone, padPx)
                     } else if (sbMoved) {
                         box.lp.x = sbStartX + dx.toInt()
                         box.lp.y = sbStartY + dy.toInt()
                         runCatching { wm.updateViewLayout(box.view, box.lp) }
+                        applySourceBoxLive(box, zone, padPx)
                     }
                     true
                 }
@@ -1023,6 +1025,28 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 else -> false
             }
         }
+    }
+
+    /**
+     * Live-applies a source box's CURRENT position/size to the paired zone's config (in memory only,
+     * not persisted) so the zone's magnified preview tracks the drag in real time — you can position
+     * the source region by watching the zoomed content in the zone, not just on release. In live-video
+     * mode applyFrame re-crops every frame from zone.config, so this is instant; in screenshot mode it
+     * nudges a refresh (rate-limited, so it lags there — screenshot mode can't do true live tracking).
+     */
+    private fun applySourceBoxLive(box: SourceBox, zone: OverlayKeyView, padPx: Float) {
+        val innerLeft = box.lp.x + padPx
+        val innerTop = box.lp.y + padPx
+        val innerW = box.lp.width - 2 * padPx
+        val innerH = box.lp.height - 2 * padPx
+        val centerXs = (innerLeft + innerW / 2f).toInt()
+        val centerYs = (innerTop + innerH / 2f).toInt()
+        val (nx, ny) = screenToNatural(centerXs, centerYs)
+        zone.config.targetX = nx
+        zone.config.targetY = ny
+        val zoneW = zone.bodyScreenRect().width().toFloat()
+        if (innerW > 0f) zone.config.zoom = (zoneW / innerW).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        if (!liveActive) requestMagnifyRefresh(0L)
     }
 
     /** Persists a source box's new position (target centre) and size (zoom) back to its zone config. */
