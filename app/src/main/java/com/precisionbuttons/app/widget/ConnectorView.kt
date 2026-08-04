@@ -32,13 +32,22 @@ class ConnectorView(context: Context) : View(context) {
         pathEffect = DashPathEffect(floatArrayOf(5f * density, 6f * density), 0f)
     }
 
+    // The view's origin on screen. The box windows report absolute screen coordinates, but this
+    // full-screen overlay's content can be inset (e.g. below the status bar), so we translate by
+    // -origin to make screen-space drawing land correctly. Reused each draw.
+    private val originOnScreen = IntArray(2)
+
     override fun onDraw(canvas: Canvas) {
         val links = provider()
         if (links.isEmpty()) return
+        canvas.save()
+        // Map absolute screen coordinates (what the box windows use) into this view's canvas, in case
+        // the overlay window's content origin isn't at screen (0,0) (status-bar/cutout inset).
+        getLocationOnScreen(originOnScreen)
+        canvas.translate(-originOnScreen[0].toFloat(), -originOnScreen[1].toFloat())
         // Render the lines UNDER every box: clip out each source box and zone rect so a line is only
         // painted in the gaps between boxes (it appears to pass behind them, not over them). Even
         // though this connector window sits on top, the clip makes the lines tuck under our elements.
-        canvas.save()
         for (link in links) {
             canvas.clipOutRect(link.src)
             canvas.clipOutRect(link.dst)
