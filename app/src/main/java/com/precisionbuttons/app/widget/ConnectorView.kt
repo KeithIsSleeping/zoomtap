@@ -40,48 +40,68 @@ class ConnectorView(context: Context) : View(context) {
         if (isAttachedToWindow && links.isNotEmpty()) postInvalidateOnAnimation()
     }
 
-    // Corners in a fixed order: TL, TR, BR, BL. Reused across draws.
-    private val sx = FloatArray(4)
-    private val sy = FloatArray(4)
-    private val dx = FloatArray(4)
-    private val dy = FloatArray(4)
+    // Scratch buffers for the 8 corner points (4 source + 4 zone) and the convex-hull walk. Reused
+    // each draw so the edit-mode 60fps redraw allocates nothing.
+    private val ptX = FloatArray(8)
+    private val ptY = FloatArray(8)
+    private val ptSrc = BooleanArray(8)   // true = source-box corner, false = zone corner
+    private val order = IntArray(8)
+    private val hull = IntArray(9)
 
-    private fun corners(r: RectF, xs: FloatArray, ys: FloatArray) {
-        xs[0] = r.left; ys[0] = r.top       // TL
-        xs[1] = r.right; ys[1] = r.top      // TR
-        xs[2] = r.right; ys[2] = r.bottom   // BR
-        xs[3] = r.left; ys[3] = r.bottom    // BL
+    private fun setCorners(base: Int, r: RectF, isSrc: Boolean) {
+        // TL, TR, BR, BL
+        ptX[base] = r.left;  ptY[base] = r.top;    ptSrc[base] = isSrc
+        ptX[base + 1] = r.right; ptY[base + 1] = r.top;    ptSrc[base + 1] = isSrc
+        ptX[base + 2] = r.right; ptY[base + 2] = r.bottom; ptSrc[base + 2] = isSrc
+        ptX[base + 3] = r.left;  ptY[base + 3] = r.bottom; ptSrc[base + 3] = isSrc
     }
 
+    private fun cross(o: Int, a: Int, b: Int): Float =
+        (ptX[a] - ptX[o]) * (ptY[b] - ptY[o]) - (ptY[a] - ptY[o]) * (ptX[b] - ptX[o])
+
     /**
-     * Draws TWO thin lines linking the source box to its zone, corner-to-corner — like a matplotlib
-     * inset connector. We pick the two "silhouette" corners of the source (the pair extreme along the
-     * axis perpendicular to the centre-to-centre line) and connect each to the matching corner of the
-     * zone; both rects share orientation, so those are the same corner indices. This forms a clean,
-     * non-crossing cone at any relative position. Kept subtle (thin, faint, fine dashes).
+     * Draws the TWO outer-tangent lines linking the source box to its zone — the two edges of the
+     * convex hull of the two rectangles that bridge from a source corner to a zone corner. These are
+     * exactly the corner-to-corner lines that hug the outside: they never cross either box and never
+     * cross each other, at any relative position (diagonal, side-by-side, stacked). Subtle styling.
      */
     private fun drawLink(canvas: Canvas, link: Link) {
-        val s = link.src
-        val d = link.dst
-        val vx = d.centerX() - s.centerX()
-        val vy = d.centerY() - s.centerY()
-        if (vx * vx + vy * vy < 1f) return
-        corners(s, sx, sy)
-        corners(d, dx, dy)
-        // Silhouette corners: extreme projections onto the normal (-vy, vx) of the connection axis.
-        val nx = -vy
-        val ny = vx
-        var iMin = 0
-        var iMax = 0
-        var pMin = Float.MAX_VALUE
-        var pMax = -Float.MAX_VALUE
-        for (i in 0..3) {
-            val p = sx[i] * nx + sy[i] * ny
-            if (p < pMin) { pMin = p; iMin = i }
-            if (p > pMax) { pMax = p; iMax = i }
+        setCorners(0, link.src, true)
+        setCorners(4, link.dst, false)
+        // Order the 8 points by (x, then y) via a tiny insertion sort into `order`.
+        for (i in 0 until 8) order[i] = i
+        for (i in 1 until 8) {
+            val v = order[i]
+            var j = i - 1
+            while (j >= 0 && (ptX[order[j]] > ptX[v] ||
+                    (ptX[order[j]] == ptX[v] && ptY[order[j]] > ptY[v]))) {
+                order[j + 1] = order[j]; j--
+            }
+            order[j + 1] = v
         }
+        // Andrew's monotone chain → CCW hull vertices in `hull` (count = hn).
+        var k = 0
+        for (idx in 0 until 8) {
+            val p = order[idx]
+            while (k >= 2 && cross(hull[k - 2], hull[k - 1], p) <= 0f) k--
+            hull[k++] = p
+        }
+        val lower = k + 1
+        for (idx in 6 downTo 0) {
+            val p = order[idx]
+            while (k >= lower && cross(hull[k - 2], hull[k - 1], p) <= 0f) k--
+            hull[k++] = p
+        }
+        val hn = k - 1 // last point repeats the first
+        if (hn < 2) return
         paint.color = (link.color and 0x00FFFFFF) or (0xB0 shl 24)
-        canvas.drawLine(sx[iMin], sy[iMin], dx[iMin], dy[iMin], paint)
-        canvas.drawLine(sx[iMax], sy[iMax], dx[iMax], dy[iMax], paint)
+        // A hull edge that goes from a source corner to a zone corner (or vice-versa) is a tangent.
+        for (i in 0 until hn) {
+            val a = hull[i]
+            val b = hull[(i + 1) % hn]
+            if (ptSrc[a] != ptSrc[b]) {
+                canvas.drawLine(ptX[a], ptY[a], ptX[b], ptY[b], paint)
+            }
+        }
     }
 }
