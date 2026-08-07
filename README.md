@@ -1,38 +1,47 @@
-# Precision Buttons
+# ZoomTap
 
-**Customizable floating buttons that tap exact spots over any app.**
+**Floating magnifier zones that show a live, zoomed view of any part of your screen — and tap it for you.**
 
-Precision Buttons puts always‑on‑top buttons anywhere on your screen. Each button
-taps an exact spot you choose — so a single press can hit that hard‑to‑reach
-control in any app or game. Place a button, drag its crosshair target to the
-precise pixel you want it to tap, and press it whenever you like.
+ZoomTap puts always‑on‑top *magnifier zones* anywhere on your screen. Each zone shows a
+live, zoomed‑in view of a different screen region you choose (its **source region**), so
+small or hard‑to‑see controls become big and easy to read. Tapping (or long‑pressing) a
+zone forwards a real tap to the matching spot in the source region — so you can see and hit
+a tiny control in any app or game without squinting.
 
 <p align="center">
-  <img src="play-assets/feature_graphic_1024x500.png" alt="Precision Buttons" width="640">
+  <img src="play-assets/feature_graphic_1024x500.png" alt="ZoomTap" width="640">
 </p>
 
 ## Features
 
-- **Floating buttons** you can place anywhere on screen
-- **Exact tap targets** — set each button's tap point with a draggable crosshair
-- **Fully restylable** — color, label, corner radius, text size, and opacity
-- **Profiles** — group buttons and switch between layouts instantly
-- **Lockable layout** so buttons can't be moved by accident
+- **Floating magnifier zones** you can place anywhere on screen
+- **Live magnification** — each zone mirrors a source region you pick, zoomed in
+- **Pinch to zoom** a zone in edit mode; drag its dotted source box to re‑aim it
+- **Tap‑through** — tapping a zone taps the exact source point it's showing
+- **Two capture modes** — smooth live video (MediaProjection) or a slower screenshot
+  interval; you choose, and the app never switches on its own
+- **Fully restylable** — size, corner radius, and opacity
+- **Profiles** — group zones and switch between layouts instantly
+- **Lockable layout** so zones can't be moved by accident
 - **Floating control hub** — hide/show, edit, switch, lock, and exit without reopening the app
-- **Private by design** — no account, no ads, no analytics, and no internet permission
+- **Private by design** — no account, no ads, no analytics, and **no internet permission**
 
 ## How it works
 
-Precision Buttons uses Android's **Accessibility Service** to perform a tap at the
-position you configure. That is the only thing the service does:
+ZoomTap combines two Android capabilities:
 
-- It **never reads** your screen content, text, or any personal data
-  (`canRetrieveWindowContent="false"`).
-- A tap only happens **when you press one of your own buttons**.
-- Nothing you configure ever leaves your device — the app has no internet permission.
+- **Screen capture** to build the magnified image. In **live video** mode it uses
+  **MediaProjection** (Android shows a "Start recording?" prompt once per session and a
+  recording indicator while active); in **screenshot** mode it uses the accessibility
+  screenshot API (~2 fps). Either way, the captured pixels are cropped and zoomed **on your
+  device only** and are never stored or transmitted.
+- **Accessibility Service** to perform a tap at the source point when you press a zone.
+  The service exists only to dispatch that tap — it is declared with
+  `canRetrieveWindowContent="false"` and does not read accessibility event content.
 
-An ongoing notification shows while the floating overlay is active, and you can
-stop it at any time from the app or the notification.
+The app has **no internet permission**, so nothing it captures or configures can leave your
+device. An ongoing notification shows while the overlay is active, and you can stop it at any
+time from the app or the notification.
 
 ## Building from source
 
@@ -76,9 +85,10 @@ Without this file, release builds are simply left unsigned.
 | Permission | Why it's needed |
 | --- | --- |
 | Accessibility Service | Performs the taps you configure. Does **not** read screen content. |
-| Display over other apps (`SYSTEM_ALERT_WINDOW`) | Shows the floating buttons on top of other apps. |
-| Foreground service + notification | Keeps your buttons available while you use other apps. |
-| Vibrate | Optional haptic feedback when a button is tapped. |
+| Screen capture (MediaProjection) | Builds the live magnified image in live‑video mode. Processed on‑device only; never recorded or sent anywhere. |
+| Display over other apps (`SYSTEM_ALERT_WINDOW`) | Shows the floating zones on top of other apps. |
+| Foreground service + notification | Keeps your zones available while you use other apps. |
+| Vibrate | Optional haptic feedback when a zone is tapped. |
 
 ## Project layout
 

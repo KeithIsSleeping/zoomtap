@@ -48,7 +48,7 @@
             android:foregroundServiceType="specialUse|mediaProjection">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="On-screen customizable button overlay controlled by the user" />
+                android:value="On-screen customizable magnifier zone overlay controlled by the user" />
         </service>
 
         <service

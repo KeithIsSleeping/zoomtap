@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Precision Buttons &mdash; Privacy Policy</title>
+  <title>ZoomTap &mdash; Privacy Policy</title>
   <style>
     :root {
       --bg: #0D0D12;
@@ -39,13 +39,15 @@
 </head>
 <body>
   <div class="wrap">
-    <a class="back" href="index.html">&larr; Precision Buttons</a>
+    <a class="back" href="index.html">&larr; ZoomTap</a>
     <h1>Privacy Policy</h1>
-    <p class="updated">Last updated: July 2, 2026</p>
+    <p class="updated">Last updated: August 7, 2026</p>
 
     <div class="highlight">
-      <strong>Short version:</strong> Precision Buttons does not collect, store, or transmit any
-      personal data. There are no accounts, no analytics, no ads, and no network connections. Everything
+      <strong>Short version:</strong> ZoomTap does not collect, store, or transmit any personal data.
+      There are no accounts, no analytics, no ads, and no network connections. To magnify part of your
+      screen the app captures the screen <em>on your device</em>, but those pixels are only used to draw
+      the zoomed view in real time &mdash; they are never saved, recorded, or sent anywhere. Everything
       you configure stays on your device.
     </div>
 
@@ -54,31 +56,47 @@
     user data. It has no internet permission and makes no network requests.</p>
 
     <h2>Data stored on your device</h2>
-    <p>Your button profiles &mdash; their positions, sizes, colors, labels, and the on-screen tap
+    <p>Your zone profiles &mdash; their positions, sizes, zoom levels, styles, and the on-screen source
     coordinates you set &mdash; are saved locally in the app's private storage on your device only. This
     data never leaves your device and is removed when you uninstall the app.</p>
 
+    <h2>Screen capture</h2>
+    <p>To show a live, zoomed view of a part of your screen, ZoomTap captures the screen using one of two
+    methods, whichever you choose:</p>
+    <ul>
+      <li><strong>Live video (MediaProjection)</strong> &mdash; Android asks for your permission
+        ("Start recording?") once per session and shows a recording indicator while it is active.</li>
+      <li><strong>Screenshot interval</strong> &mdash; periodic screenshots taken through the
+        Accessibility screenshot API.</li>
+    </ul>
+    <p>In both cases the captured image is used <strong>only</strong> to crop and magnify the region each
+    zone displays, in memory, in real time. Frames are <strong>never</strong> written to storage,
+    recorded to a file, or transmitted off the device (the app has no internet permission). ZoomTap does
+    not switch between these modes on its own &mdash; you pick one in Settings.</p>
+
     <h2>Accessibility Service</h2>
-    <p>Precision Buttons uses Android's Accessibility Service for a single purpose: to perform tap
-    gestures at the screen positions you configure, so your floating buttons can tap other apps.</p>
+    <p>ZoomTap uses Android's Accessibility Service for a single purpose: to perform tap gestures at the
+    screen positions your zones point to, so tapping a zone taps the spot it is magnifying.</p>
     <ul>
       <li>It <strong>does not read</strong> the content of your screen. The service is declared with
         <code>canRetrieveWindowContent=&quot;false&quot;</code> and does not process accessibility
         events.</li>
       <li>It <strong>does not act on its own.</strong> A tap only happens when you press one of your
-        buttons.</li>
+        zones.</li>
       <li>It <strong>does not collect, store, or share</strong> any data obtained through the
         Accessibility API.</li>
     </ul>
 
     <h2>Permissions</h2>
     <ul>
-      <li><strong>Accessibility Service</strong> &mdash; to perform the taps you configure (see above).</li>
-      <li><strong>Display over other apps</strong> &mdash; to draw your floating buttons on top of other
+      <li><strong>Accessibility Service</strong> &mdash; to perform the taps your zones point to (see above).</li>
+      <li><strong>Screen capture (MediaProjection)</strong> &mdash; to build the live magnified image in
+        live-video mode. Used on-device only; never recorded or sent anywhere.</li>
+      <li><strong>Display over other apps</strong> &mdash; to draw your floating zones on top of other
         apps.</li>
-      <li><strong>Foreground service &amp; notifications</strong> &mdash; to keep your buttons available
+      <li><strong>Foreground service &amp; notifications</strong> &mdash; to keep your zones available
         while you use other apps, with a persistent notification as required by Android.</li>
-      <li><strong>Vibrate</strong> &mdash; optional haptic feedback when a button is tapped.</li>
+      <li><strong>Vibrate</strong> &mdash; optional haptic feedback when a zone is tapped.</li>
     </ul>
 
     <h2>Third parties</h2>
@@ -95,7 +113,7 @@
     <p>Questions about this policy? Email <a href="mailto:keithklein@gmail.com">keithklein@gmail.com</a>.</p>
 
     <hr />
-    <p class="muted">Precision Buttons is an independent, personal project.</p>
+    <p class="muted">ZoomTap is an independent, personal project.</p>
   </div>
 </body>
 </html>

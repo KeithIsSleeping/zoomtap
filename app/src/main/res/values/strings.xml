@@ -20,10 +20,10 @@
     <string name="settings_title">Settings</string>
     <string name="settings_section_feedback">FEEDBACK</string>
     <string name="settings_haptics_title">Haptic feedback</string>
-    <string name="settings_haptics_summary">Vibrate when a button is tapped.</string>
+    <string name="settings_haptics_summary">Vibrate when a zone is tapped.</string>
     <string name="settings_section_controls">CONTROLS</string>
     <string name="settings_hide_on_home_title">Hide on Home</string>
-    <string name="settings_hide_on_home_summary">When you press Home, buttons fly into the hub. Tap the hub to bring them back.</string>
+    <string name="settings_hide_on_home_summary">When you press Home, zones fly into the hub. Tap the hub to bring them back.</string>
     <string name="settings_live_video_title">Live video</string>
     <string name="settings_live_video_summary">Magnification source. On: smooth live video (asks to start recording once per session and shows a recording indicator). Off: a slower screenshot interval that needs no recording. These are two separate modes \u2014 the app never switches between them on its own.</string>
 </resources>

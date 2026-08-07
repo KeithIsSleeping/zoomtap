@@ -51,7 +51,7 @@
                 android:paddingTop="2dp"
                 android:textSize="13sp"
                 android:textColor="@color/pb_on_surface_variant"
-                android:text="0 buttons" />
+                android:text="0 zones" />
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
