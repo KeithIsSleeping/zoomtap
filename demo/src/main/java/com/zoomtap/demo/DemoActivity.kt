@@ -170,16 +170,9 @@ private class DemoView(activity: Activity) : View(activity) {
 
         // Targets
         for (t in targets) {
-            val col = if (t.boss) MAGENTA else CYAN
             if (t.lit || t.boss) {
                 fill.color = if (t.boss) MAGENTA else CYAN
                 canvas.drawRoundRect(t.rect, dp(9f), dp(9f), fill)
-                // crosshair on lit target
-                stroke.color = 0x66000000
-                stroke.strokeWidth = dp(1.2f)
-                val cx = t.rect.centerX(); val cy = t.rect.centerY()
-                canvas.drawLine(cx - dp(7f), cy, cx + dp(7f), cy, stroke)
-                canvas.drawLine(cx, cy - dp(7f), cx, cy + dp(7f), stroke)
                 mono.color = if (t.boss) 0xFF2A0010.toInt() else CYAN_DK
             } else {
                 fill.color = SURFACE_HI
