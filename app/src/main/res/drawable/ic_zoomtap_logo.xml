@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ZoomTap wordmark logo: the launcher "inset-zoom" mark on a rounded slate chip, for in-app use. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Rounded slate chip background -->
+    <path android:pathData="M24,0 L84,0 a24,24 0 0 1 24,24 L108,84 a24,24 0 0 1 -24,24 L24,108 a24,24 0 0 1 -24,-24 L0,24 a24,24 0 0 1 24,-24 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="8"
+                android:startY="8"
+                android:endX="100"
+                android:endY="100"
+                android:startColor="#1E293B"
+                android:endColor="#0B1220" />
+        </aapt:attr>
+    </path>
+
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.86" android:scaleY="0.86">
+        <!-- Connector links -->
+        <path android:pathData="M46,30 L55,49"
+            android:strokeColor="#38BDF8" android:strokeWidth="2" android:strokeLineCap="round" android:strokeAlpha="0.9" />
+        <path android:pathData="M30,46 L49,55"
+            android:strokeColor="#38BDF8" android:strokeWidth="2" android:strokeLineCap="round" android:strokeAlpha="0.9" />
+
+        <!-- Magnifier lens -->
+        <path android:pathData="M45,63 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0"
+            android:fillColor="#06222B" />
+        <path android:pathData="M45,63 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0"
+            android:strokeColor="#22D3EE" android:strokeWidth="6" />
+
+        <!-- Tap point -->
+        <path android:pathData="M57,63 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0"
+            android:fillColor="#FF2D78" />
+        <path android:pathData="M58.5,60.5 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0"
+            android:fillColor="#FFC2D6" android:fillAlpha="0.9" />
+
+        <!-- Source region -->
+        <path android:pathData="M31,27 L43,27 a4,4 0 0 1 4,4 L47,43 a4,4 0 0 1 -4,4 L31,47 a4,4 0 0 1 -4,-4 L27,31 a4,4 0 0 1 4,-4 Z"
+            android:strokeColor="#67E8F9" android:strokeWidth="3" />
+    </group>
+</vector>
