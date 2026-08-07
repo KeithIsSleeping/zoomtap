@@ -94,6 +94,9 @@ class LiveCapturer(
         if (vd == null) {
             runCatching { reader.close() }
             runCatching { proj.unregisterCallback(projectionCallback) }
+            // Release the single-use projection token too; otherwise it (and the system recording
+            // indicator) leaks until the process dies and the consent can't be reused this session.
+            runCatching { proj.stop() }
             ht.quitSafely()
             return false
         }
@@ -157,10 +160,6 @@ class LiveCapturer(
         }
     }
 
-    /** The captured frame's usable width (may be less than the bitmap width due to row padding). */
-    val contentWidth: Int get() = width
-    val contentHeight: Int get() = height
-
     /**
      * Resizes the capture to a new display size (e.g. after a rotation). Without this, the
      * VirtualDisplay keeps producing frames at the size it was created with, so a portrait→landscape
@@ -218,21 +217,38 @@ class LiveCapturer(
 
     fun stop() {
         if (!running && projection == null) return
+        // Flip running synchronously so onImage bails immediately and no new frames are processed.
         running = false
-        runCatching { virtualDisplay?.release() }
+        // Snapshot + detach the owned resources, then tear them down on the capture thread so we
+        // never close the reader / recycle the shared frame bitmap while onImage is mid-read on the
+        // bg thread (a native buffer access there can't be guarded by a Kotlin try/catch).
+        val handler = bgHandler
+        val ht = thread
+        val vd = virtualDisplay
+        val reader = imageReader
+        val proj = projection
+        val bmp = frameBitmap
         virtualDisplay = null
-        runCatching { imageReader?.close() }
         imageReader = null
-        projection?.let { p ->
-            runCatching { p.unregisterCallback(projectionCallback) }
-            runCatching { p.stop() }
-        }
         projection = null
-        thread?.quitSafely()
         thread = null
         bgHandler = null
-        frameBitmap?.recycle()
         frameBitmap = null
+
+        val teardown = Runnable {
+            runCatching { vd?.release() }
+            runCatching { reader?.close() }
+            proj?.let { p ->
+                runCatching { p.unregisterCallback(projectionCallback) }
+                runCatching { p.stop() }
+            }
+            runCatching { bmp?.recycle() }
+            ht?.quitSafely()
+        }
+        // Prefer the capture thread (serializes with onImage). If it's gone or the post fails, run
+        // inline so resources are never leaked.
+        if (handler != null && ht != null && ht.isAlive && handler.post(teardown)) return
+        teardown.run()
     }
 
     private companion object {

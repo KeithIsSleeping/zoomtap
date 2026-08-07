@@ -29,6 +29,10 @@ class ProjectionRequestActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Only launch consent on a fresh create. If the activity is recreated (e.g. config change
+        // while the system dialog is up), the original launcher is restored and re-launching would
+        // stack a second "Start recording?" prompt and race/waste the single-use projection token.
+        if (savedInstanceState != null) return
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
         if (mpm == null) {
             OverlayService.deliverProjectionDenied(this)
