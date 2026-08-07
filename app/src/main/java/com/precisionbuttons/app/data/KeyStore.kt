@@ -21,10 +21,11 @@ object KeyStore {
     private const val KEY_HUB_Y = "hub_y"
     private const val KEY_HAPTICS = "haptics_enabled"
     private const val KEY_HIDE_ON_HOME = "hide_on_home_enabled"
-    private const val KEY_MAGNIFY_REFRESH_MS = "magnify_refresh_ms"
     private const val KEY_LIVE_VIDEO = "magnify_live_video"
     // One-time migration flag: square existing zones' corners when the default changed to 0.
     private const val KEY_SQUARE_CORNERS_MIGRATED = "square_corners_migrated"
+    // Where an unparseable profiles payload is stashed so a later save can't silently destroy it.
+    private const val KEY_PROFILES_CORRUPT_BACKUP = "profiles_corrupt_backup"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -64,21 +65,25 @@ object KeyStore {
         if (raw != null) {
             try {
                 val arr = JSONArray(raw)
-                val profiles = mutableListOf<Profile>()
-                for (i in 0 until arr.length()) {
-                    val profile = Profile.fromJson(arr.getJSONObject(i))
-                    profile.keys.forEach { it.cornerRadius = 0 }
-                    profiles.add(profile)
-                }
                 val out = JSONArray()
-                profiles.forEach { out.put(it.toJson()) }
+                for (i in 0 until arr.length()) {
+                    // Migrate each profile independently; a single malformed entry is passed through
+                    // unchanged rather than aborting migration for the whole set.
+                    try {
+                        val profile = Profile.fromJson(arr.getJSONObject(i))
+                        profile.keys.forEach { it.cornerRadius = 0 }
+                        out.put(profile.toJson())
+                    } catch (e: Exception) {
+                        out.put(arr.getJSONObject(i))
+                    }
+                }
                 p.edit()
                     .putString(KEY_PROFILES, out.toString())
                     .putBoolean(KEY_SQUARE_CORNERS_MIGRATED, true)
                     .apply()
                 return
             } catch (e: Exception) {
-                // Fall through to just set the flag so we don't retry a corrupt payload each load.
+                // Root array unparseable; fall through to just set the flag so we don't retry.
             }
         }
         p.edit().putBoolean(KEY_SQUARE_CORNERS_MIGRATED, true).apply()
@@ -100,6 +105,12 @@ object KeyStore {
         val arr = try {
             JSONArray(raw)
         } catch (e: Exception) {
+            // Root payload is corrupt. Stash it (once) so a subsequent save can't silently clobber
+            // recoverable data, then surface an empty list to callers.
+            prefs(context).edit()
+                .putString(KEY_PROFILES_CORRUPT_BACKUP, raw)
+                .remove(KEY_PROFILES)
+                .apply()
             return mutableListOf()
         }
         // Parse each profile independently so one corrupt entry doesn't discard the whole set.
@@ -199,10 +210,9 @@ object KeyStore {
         save(context, list)
     }
 
-    /** Removes a key. Refuses to delete the last one so a profile always keeps at least one button. */
+    /** Removes a key. A profile may be left empty; new zones can always be added in edit mode. */
     fun delete(context: Context, id: String) {
         val list = load(context)
-        if (list.size <= 1) return
         list.removeAll { it.id == id }
         save(context, list)
     }
@@ -255,14 +265,6 @@ object KeyStore {
 
     fun setHideOnHomeEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_HIDE_ON_HOME, enabled).apply()
-    }
-
-    /** How often (ms) the magnified images refresh. Floored to respect the screenshot rate limit. */
-    fun magnifyRefreshMs(context: Context): Int =
-        prefs(context).getInt(KEY_MAGNIFY_REFRESH_MS, 800).coerceIn(300, 5000)
-
-    fun setMagnifyRefreshMs(context: Context, ms: Int) {
-        prefs(context).edit().putInt(KEY_MAGNIFY_REFRESH_MS, ms.coerceIn(300, 5000)).apply()
     }
 
     /**
