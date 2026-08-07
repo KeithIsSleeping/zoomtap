@@ -184,21 +184,24 @@ class OverlayKeyView(
         magImage.visibility = GONE
         body.addView(magImage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         body.addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        // Corner name chip for magnify zones: small, translucent, top-left, on top of the image.
+        // Name chip for magnify zones: a centred, rounded translucent pill placed over the image.
+        // Its edge position (bottom/top/centre) and visibility are set per-zone in applyConfig.
         magLabel.includeFontPadding = false
         magLabel.maxLines = 1
+        magLabel.gravity = Gravity.CENTER
+        magLabel.setTypeface(magLabel.typeface, android.graphics.Typeface.BOLD)
         magLabel.ellipsize = android.text.TextUtils.TruncateAt.END
         magLabel.visibility = GONE
-        magLabelBg.cornerRadius = 6f * density
-        magLabelBg.setColor(0xAA000000.toInt())
+        magLabelBg.cornerRadius = 999f
+        magLabelBg.setColor(0xB3000000.toInt())
         magLabel.background = magLabelBg
-        val chipPadH = (6 * density).toInt()
-        val chipPadV = (2 * density).toInt()
+        val chipPadH = (10 * density).toInt()
+        val chipPadV = (4 * density).toInt()
         magLabel.setPadding(chipPadH, chipPadV, chipPadH, chipPadV)
         body.addView(
             magLabel,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
-                val m = (4 * density).toInt()
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                val m = (6 * density).toInt()
                 setMargins(m, m, m, m)
             }
         )
@@ -317,14 +320,24 @@ class OverlayKeyView(
         label.text = config.label
         label.setTextColor(config.textColor)
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize.toFloat())
-        // Magnify-zone name chip: shown only in magnify mode when the zone is named. Kept small and
-        // translucent so it labels the zone without covering the zoomed content.
+        // Magnify-zone name chip: shown in magnify mode when the zone is named and its label isn't
+        // Hidden. Position (bottom/top/centre) is per-zone; kept bold + translucent so it reads over
+        // the zoomed content without dominating it.
         val name = config.label.trim()
-        if (magnifyMode && name.isNotEmpty()) {
+        val pos = config.labelPosition
+        if (magnifyMode && name.isNotEmpty() && pos != KeyConfig.Companion.LabelPosition.HIDDEN) {
             magLabel.text = name
             magLabel.setTextColor(0xFFFFFFFF.toInt())
-            // Cap the chip text well below the button label size so it stays a subtle hint.
-            magLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize.coerceIn(9, 13).toFloat())
+            // More prominent than the old corner hint, but still capped so it never swamps a small zone.
+            magLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize.coerceIn(12, 20).toFloat())
+            (magLabel.layoutParams as LayoutParams).apply {
+                gravity = when (pos) {
+                    KeyConfig.Companion.LabelPosition.TOP -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    KeyConfig.Companion.LabelPosition.CENTER -> Gravity.CENTER
+                    else -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                }
+                magLabel.layoutParams = this
+            }
             magLabel.visibility = VISIBLE
         } else {
             magLabel.visibility = GONE

@@ -106,12 +106,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // appearance is already populated (a clean fade-in, never a blank-then-fill blink).
     private var magnifyNeedsReveal = false
     private val magnifyCaptureRunnable = Runnable { captureMagnifyOnce() }
-    // Continuous "live-ish" refresh: when on, each completed capture immediately schedules the next,
-    // so zones update as fast as the screenshot rate limiter allows instead of only on discrete
-    // events. Off = the event-driven freeze-frame model. NOTE: measured on a Pixel 10, the framework
-    // screenshot floor is ~500ms, so this tops out near ~2 fps — smoother than event-driven, but not
-    // video. True live video needs MediaProjection.
-    private var magnifyLive = true
+    // Continuous "live-ish" refresh for the screenshot-interval mode: each completed capture
+    // immediately schedules the next, so zones update as fast as the screenshot rate limiter allows.
+    // NOTE: measured on a Pixel 10, the framework screenshot floor is ~500ms, so this tops out near
+    // ~2 fps — smoother than event-driven, but not video. True live video needs MediaProjection.
     // Target gap between continuous captures; set just above the measured framework floor so each
     // scheduled attempt actually lands (rather than being rejected as "too soon" and doubling).
     private val liveIntervalMs = 500L
@@ -275,6 +273,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             ACTION_REFRESH -> reloadKeys()
             ACTION_TOGGLE_EDIT -> setEditMode(!editMode)
             ACTION_ENTER_EDIT -> {
+                // Clear the hidden flag first so reloadKeys and setEditMode share a consistent state
+                // and don't each add the zones (which previously produced duplicate windows).
+                buttonsHidden = false
                 reloadKeys()
                 setEditMode(true)
             }
@@ -431,9 +432,16 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         // source point. The old plain coloured tap-button mode has been removed.
         magnifyMode = true
         removeAllKeyViews()
-        KeyStore.load(this).filter { it.enabled }.forEach { addKeyView(it) }
+        // While the buttons are hidden, keep no zone views on screen and don't disturb a live feed
+        // that's intentionally kept running (its frames are ignored while hidden) so re-showing needs
+        // no re-consent. Callers that want the zones visible clear buttonsHidden first (edit mode does
+        // so in setEditMode). This also keeps buttonsHidden and keyViews consistent, so a later
+        // setEditMode can't double-add the zones.
+        if (!buttonsHidden) {
+            KeyStore.load(this).filter { it.enabled }.forEach { addKeyView(it) }
+        }
         setEditMode(editMode)
-        if (magnifyMode) startMagnify() else stopMagnify()
+        if (!buttonsHidden) startMagnify()
     }
 
     /** Returns the current display size in pixels for the active rotation. */
@@ -572,10 +580,19 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         if (!liveVideoWanted && liveActive) stopLive()
         refreshSourceBoxes()
         // Nothing to magnify yet (e.g. a brand-new/empty profile, or the last zone was deleted): don't
-        // start any capture. In particular, don't request MediaProjection consent — prompting the user
-        // to share their screen when there's nothing to show is confusing. Capture (re)starts the
-        // moment a zone is added, since that goes through reloadKeys -> startMagnify again.
-        if (keyViews.none { it.magnifyMode }) return
+        // start any capture, and tear down anything left running. In particular, don't hold a live
+        // MediaProjection feed (the system recording indicator + battery drain would linger over an
+        // empty profile) and don't request consent. Capture (re)starts the moment a zone is added,
+        // since that goes through reloadKeys -> startMagnify again.
+        if (keyViews.none { it.magnifyMode }) {
+            if (liveActive) stopLive()
+            handler.removeCallbacks(magnifyCaptureRunnable)
+            magnifyRefreshScheduled = false
+            projectionRequested = false
+            capturePaused = false
+            updateNotification()
+            return
+        }
         if (liveVideoWanted) {
             // Live-video mode: the ONLY source is the projection feed. No screenshot gap-fill — zones
             // stay hidden until the first real frame arrives. Request consent if not already granted.
@@ -741,7 +758,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         val hideForClean = toHide.isNotEmpty()
         if (hideForClean) applyCaptureHidden(toHide)
         val reschedule = {
-            if (magnifyLive && magnifyActive && !buttonsHidden && !editMode && !liveActive && !liveVideoWanted) {
+            if (magnifyActive && !buttonsHidden && !editMode && !liveActive && !liveVideoWanted) {
                 magnifyRefreshScheduled = true
                 handler.removeCallbacks(magnifyCaptureRunnable)
                 handler.postDelayed(magnifyCaptureRunnable, liveIntervalMs)
@@ -834,8 +851,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     /**
      * The screen-space source rectangle a zone magnifies: the destination rect divided by the zoom,
-     * centred on the target (or screen centre if unset), clamped fully on-screen. Rendering and the
-     * tap mapping both go through this so what is shown and where a tap lands always agree.
+     * centred on the target (or screen centre if unset), with its size capped to the capture bounds
+     * and its position clamped fully on-screen. Rendering, the source outline, and the tap mapping
+     * all go through this so what is shown and where a tap lands always agree (at very low zoom the
+     * uncapped source could exceed the screen, which previously left taps mapping past the last
+     * visible pixel).
      */
     private fun magSourceRectFor(view: OverlayKeyView, sw: Int, sh: Int): android.graphics.RectF? {
         val rect = view.bodyScreenRect()
@@ -852,8 +872,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         } else {
             (sw / 2) to (sh / 2)
         }
-        val srcWs = destW / zoom
-        val srcHs = destH / zoom
+        val srcWs = (destW / zoom).coerceAtMost(sw.toFloat())
+        val srcHs = (destH / zoom).coerceAtMost(sh.toFloat())
         val slx = (cxs - srcWs / 2f).coerceIn(0f, (sw - srcWs).coerceAtLeast(0f))
         val sty = (cys - srcHs / 2f).coerceIn(0f, (sh - srcHs).coerceAtLeast(0f))
         return android.graphics.RectF(slx, sty, slx + srcWs, sty + srcHs)
@@ -1007,8 +1027,18 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                         runCatching { wm.updateViewLayout(box.view, box.lp) }
                         applySourceBoxLive(box, zone, padPx)
                     } else if (sbMoved) {
-                        box.lp.x = sbStartX + dx.toInt()
-                        box.lp.y = sbStartY + dy.toInt()
+                        // Clamp so the inner source rect stays fully on-screen, matching the crop
+                        // clamp in magSourceRectFor. Without this the box could be dragged off-screen
+                        // (and out of reach) while the actual magnified crop stays pinned at the
+                        // screen edge — the outline and what's shown would silently diverge.
+                        val (sw, sh) = screenSize()
+                        val pad = padPx.toInt()
+                        val innerW = box.lp.width - 2 * pad
+                        val innerH = box.lp.height - 2 * pad
+                        val maxX = (sw - innerW - pad).coerceAtLeast(-pad)
+                        val maxY = (sh - innerH - pad).coerceAtLeast(-pad)
+                        box.lp.x = (sbStartX + dx.toInt()).coerceIn(-pad, maxX)
+                        box.lp.y = (sbStartY + dy.toInt()).coerceIn(-pad, maxY)
                         runCatching { wm.updateViewLayout(box.view, box.lp) }
                         applySourceBoxLive(box, zone, padPx)
                     }
@@ -1209,7 +1239,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     override fun onMoveBlockedWhileLocked() {
-        Toast.makeText(this, "Buttons locked \u2014 unlock from the hub menu to move them", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Zones locked \u2014 unlock from the hub menu to move them", Toast.LENGTH_SHORT).show()
     }
 
     override fun onKeyZoomBy(view: OverlayKeyView, config: KeyConfig, factor: Float) {
@@ -1684,8 +1714,15 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         KeyStore.setActiveLocked(this, locked)
         keyViews.forEach { it.locked = locked }
         // Locking implies "I'm done arranging", so leave edit mode (which also hides resize handles).
-        if (locked && editMode) setEditMode(false)
-        val msg = if (locked) "Buttons locked" else "Buttons unlocked"
+        if (locked && editMode) {
+            setEditMode(false) // rebuilds the source boxes with the new (non-)touchability
+        } else if (magnifyMode) {
+            // Source-box touchability is decided when the boxes are built (touchable only while
+            // editing AND unlocked). A lock change that doesn't pass through setEditMode must rebuild
+            // them, else e.g. unlocking mid-edit would leave the source outlines non-draggable.
+            refreshSourceBoxes()
+        }
+        val msg = if (locked) "Zones locked" else "Zones unlocked"
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
@@ -2595,7 +2632,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         )
         KeyStore.upsert(this, key)
         reloadKeys()
-        Toast.makeText(this, "Button added \u2014 drag it and its \u2316 target into place", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Zone added \u2014 drag it into place, then set its source", Toast.LENGTH_SHORT).show()
     }
 
     // --- Per-key action menu (long-press) ------------------------------------
@@ -2669,7 +2706,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
 
         val header = TextView(this).apply {
-            text = config.label.ifBlank { "Button" }
+            text = config.label.ifBlank { "Zone" }
             setTextColor(0xFFBBBBBB.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(typeface, Typeface.BOLD)
@@ -2709,8 +2746,8 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         }
         item("\u2715", "Delete", true) {
             showConfirmDialog(
-                "Delete button",
-                "Delete \u201C${config.label.ifBlank { "this button" }}\u201D and its tap target?",
+                "Delete zone",
+                "Delete \u201C${config.label.ifBlank { "this zone" }}\u201D and its source region?",
                 "Delete"
             ) { deleteKey(config) }
         }
@@ -3263,6 +3300,39 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             if (magnifyMode) {
                 controls.addView(sectionLabel("Source region size (px)"))
                 controls.addView(row(col("Width", srcW), col("Height", srcH)))
+
+                // Label position: a segmented picker (Bottom / Top / Center / Hidden) over the zone.
+                controls.addView(sectionLabel("Label position"))
+                val posRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val posOptions = KeyConfig.Companion.LabelPosition.ALL
+                val posChips = mutableListOf<TextView>()
+                fun styleChip(chip: TextView, selected: Boolean) {
+                    chip.setTextColor(if (selected) 0xFF0B0B0F.toInt() else 0xFFE0E0E0.toInt())
+                    chip.background = GradientDrawable().apply {
+                        cornerRadius = dp(18).toFloat()
+                        setColor(if (selected) 0xFF22D3EE.toInt() else 0xFF2A2A33.toInt())
+                    }
+                }
+                posOptions.forEachIndexed { idx, pos ->
+                    val chip = TextView(this).apply {
+                        text = KeyConfig.Companion.LabelPosition.name(pos)
+                        gravity = Gravity.CENTER
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setPadding(dp(6), dp(9), dp(6), dp(9))
+                        isClickable = true
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                            .apply { if (idx > 0) marginStart = dp(6) }
+                        setOnClickListener {
+                            draft.labelPosition = pos
+                            posChips.forEachIndexed { i, c -> styleChip(c, posOptions[i] == pos) }
+                            preview()
+                        }
+                    }
+                    styleChip(chip, pos == draft.labelPosition)
+                    posChips.add(chip)
+                    posRow.addView(chip)
+                }
+                controls.addView(posRow)
             }
         }
 

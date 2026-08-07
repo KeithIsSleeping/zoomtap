@@ -31,7 +31,9 @@ data class KeyConfig(
     var targetOpacity: Int = 100,
     // Magnification factor for magnify-zone mode: the source region is the destination rect divided
     // by this, centred on targetX/targetY, and shown zoomed to fill the destination.
-    var zoom: Float = 2.5f
+    var zoom: Float = 2.5f,
+    // Where the zone's name label is drawn over the magnified image (see [LabelPosition]).
+    var labelPosition: Int = LabelPosition.BOTTOM
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -53,6 +55,7 @@ data class KeyConfig(
         put("targetColor", targetColor)
         put("targetOpacity", targetOpacity)
         put("zoom", zoom.toDouble())
+        put("labelPosition", labelPosition)
     }
 
     companion object {
@@ -75,7 +78,8 @@ data class KeyConfig(
             targetSize = o.optInt("targetSize", 100),
             targetColor = o.optInt("targetColor", 0),
             targetOpacity = o.optInt("targetOpacity", 100),
-            zoom = o.optDouble("zoom", 2.5).toFloat()
+            zoom = o.optDouble("zoom", 2.5).toFloat(),
+            labelPosition = o.optInt("labelPosition", LabelPosition.BOTTOM)
         )
 
         /**
@@ -95,6 +99,24 @@ data class KeyConfig(
                 RETICLE -> "Reticle"
                 HIDDEN -> "Hidden"
                 else -> "Crosshair"
+            }
+        }
+
+        /**
+         * Where a magnify zone's name label sits over the zoomed image. [BOTTOM] (centred along the
+         * bottom edge) is the prominent default; [HIDDEN] shows no label.
+         */
+        object LabelPosition {
+            const val BOTTOM = 0
+            const val TOP = 1
+            const val CENTER = 2
+            const val HIDDEN = 3
+            val ALL = listOf(BOTTOM, TOP, CENTER, HIDDEN)
+            fun name(pos: Int) = when (pos) {
+                TOP -> "Top"
+                CENTER -> "Center"
+                HIDDEN -> "Hidden"
+                else -> "Bottom"
             }
         }
 
