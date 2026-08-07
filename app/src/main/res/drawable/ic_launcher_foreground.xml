@@ -3,33 +3,30 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Magnifier ("ZoomTap"): a loupe whose lens frames a tap ripple. Scaled to the safe zone. -->
+    <!-- Inset-zoom ("ZoomTap"): a small source region linked to a magnifier lens showing the tap
+         point. Scaled to the adaptive-icon safe zone. -->
     <group android:pivotX="54" android:pivotY="54" android:scaleX="0.86" android:scaleY="0.86">
 
-        <!-- Handle: soft glow then bright stroke, pointing to the lower-right -->
-        <path android:pathData="M62,62 L82,82"
-            android:strokeColor="#22D3EE" android:strokeWidth="15" android:strokeAlpha="0.18" android:strokeLineCap="round" />
-        <path android:pathData="M62,62 L82,82"
-            android:strokeColor="#22D3EE" android:strokeWidth="9" android:strokeLineCap="round" />
-        <path android:pathData="M62,62 L82,82"
-            android:strokeColor="#67E8F9" android:strokeWidth="3.5" android:strokeLineCap="round" />
+        <!-- Connector links (drawn first so they read as passing under the lens and source box) -->
+        <path android:pathData="M46,30 L55,49"
+            android:strokeColor="#38BDF8" android:strokeWidth="2" android:strokeLineCap="round" android:strokeAlpha="0.9" />
+        <path android:pathData="M30,46 L49,55"
+            android:strokeColor="#38BDF8" android:strokeWidth="2" android:strokeLineCap="round" android:strokeAlpha="0.9" />
 
-        <!-- Lens fill so the ripple reads clearly, then glow + bright ring -->
-        <path android:pathData="M20,44 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
-            android:fillColor="#0B2B33" />
-        <path android:pathData="M20,44 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
-            android:strokeColor="#22D3EE" android:strokeWidth="10" android:strokeAlpha="0.16" />
-        <path android:pathData="M20,44 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
-            android:strokeColor="#22D3EE" android:strokeWidth="5.5" />
-        <path android:pathData="M20,44 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
-            android:strokeColor="#A5F3FC" android:strokeWidth="2" android:strokeAlpha="0.9" />
+        <!-- Magnifier lens (lower-right): dark fill so the tap point reads, bright cyan ring -->
+        <path android:pathData="M45,63 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0"
+            android:fillColor="#06222B" />
+        <path android:pathData="M45,63 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0"
+            android:strokeColor="#22D3EE" android:strokeWidth="6" />
 
-        <!-- Tap ripple inside the lens: an outer ring + a solid centre dot -->
-        <path android:pathData="M30,44 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0"
-            android:strokeColor="#67E8F9" android:strokeWidth="2.5" android:strokeAlpha="0.55" />
-        <path android:pathData="M38,44 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0"
+        <!-- Tap point inside the lens: solid dot + a small highlight -->
+        <path android:pathData="M57,63 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0"
             android:fillColor="#FF2D78" />
-        <path android:pathData="M40.5,41.5 a2.5,2 0 1,0 5,0 a2.5,2 0 1,0 -5,0"
+        <path android:pathData="M58.5,60.5 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0"
             android:fillColor="#FFC2D6" android:fillAlpha="0.9" />
+
+        <!-- Source region (upper-left): the screen area being magnified -->
+        <path android:pathData="M31,27 L43,27 a4,4 0 0 1 4,4 L47,43 a4,4 0 0 1 -4,4 L31,47 a4,4 0 0 1 -4,-4 L27,31 a4,4 0 0 1 4,-4 Z"
+            android:strokeColor="#67E8F9" android:strokeWidth="3" />
     </group>
 </vector>
