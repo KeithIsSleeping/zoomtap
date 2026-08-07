@@ -29,6 +29,10 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.settingsToolbar.setNavigationOnClickListener { finish() }
 
+        binding.versionText.text = runCatching {
+            "Version " + packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrDefault("")
+
         binding.hapticsSwitch.isChecked = KeyStore.isHapticsEnabled(this)
         binding.hapticsSwitch.setOnCheckedChangeListener { _, checked ->
             KeyStore.setHapticsEnabled(this, checked)
