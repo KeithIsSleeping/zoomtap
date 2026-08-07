@@ -1,6 +1,6 @@
 # ZoomTap
 
-**Floating magnifier zones that show a live, zoomed view of any part of your screen — and tap it for you.**
+**Floating magnifier zones that show a live, zoomed view of any part of your screen — so you can tap it precisely.**
 
 ZoomTap puts always‑on‑top *magnifier zones* anywhere on your screen. Each zone shows a
 live, zoomed‑in view of a different screen region you choose (its **source region**), so

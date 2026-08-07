@@ -97,7 +97,7 @@ zoom_w = draw.textlength("Zoom", font=font_bold)
 draw.text((tx, ty), "Zoom", font=font_bold, fill=WHITE)
 draw.text((tx + zoom_w, ty), "Tap", font=font_bold, fill=CYAN)
 
-draw.text((sc(74), sc(340)), "Live magnifier zones that tap for you.",
+draw.text((sc(74), sc(340)), "Magnify any spot and tap it precisely.",
           font=font_tag, fill=MUTED)
 
 img = img.resize((W, H), Image.LANCZOS)
