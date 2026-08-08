@@ -125,6 +125,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     // fall back to screenshots or show empty zones — the zones are hidden and the notification offers
     // a one-tap resume. Cleared once capture is granted again.
     private var capturePaused = false
+    // True once onDestroy has begun tearing the service down. Guards async callbacks (notably the
+    // MediaProjection onStop, which is posted to the main thread and can fire AFTER onDestroy) so
+    // they don't re-post the foreground notification as a zombie after the service is gone.
+    @Volatile private var destroyed = false
     private val liveActive: Boolean get() = liveCapturer?.isRunning == true
     // While a capture is in flight the specific overlay windows a source sits under are momentarily
     // hidden so the screenshot contains only the real screen there (never our zones), preventing the
@@ -244,6 +248,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     override fun onCreate() {
         super.onCreate()
+        destroyed = false
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         isRunning = true
         instance = this
@@ -398,6 +403,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     override fun onDestroy() {
+        destroyed = true
         handler.removeCallbacksAndMessages(null)
         magnifyActive = false
         stopLive()
@@ -418,6 +424,16 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         dismissScrim?.let { runCatching { wm.removeView(it) } }
         dismissScrim = null
         dismissScrimParams = null
+        // Drop the foreground notification and cancel it explicitly, so nothing (incl. a late async
+        // callback) can leave a lingering notification after the service is gone.
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION") stopForeground(true)
+            }
+        }
+        runCatching { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID) }
         isRunning = false
         if (instance === this) instance = null
         super.onDestroy()
@@ -622,7 +638,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
 
     /** Kicks off the consent flow once per session; the granted token arrives via [onProjectionGranted]. */
     private fun requestProjection() {
-        if (projectionRequested || liveActive) return
+        if (destroyed || projectionRequested || liveActive) return
         projectionRequested = true
         ProjectionRequestActivity.request(this)
     }
@@ -630,7 +646,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     /** Called after the user grants projection: promote the FGS type, start the feed, stop screenshots. */
     private fun onProjectionGranted(resultCode: Int, data: Intent) {
         projectionRequested = false
-        if (!magnifyActive || !liveVideoWanted) return
+        if (destroyed || !magnifyActive || !liveVideoWanted) return
         // Android 14+: the service must be a mediaProjection-typed FGS before getMediaProjection.
         promoteForegroundForProjection()
         val (sw, sh) = screenSize()
@@ -673,6 +689,11 @@ class OverlayService : Service(), OverlayKeyView.Listener {
     }
 
     private fun onProjectionStopped() {
+        // The projection's onStop is delivered asynchronously on the main thread and can arrive
+        // after onDestroy has already stopped the service (Exit tears down the live feed, which stops
+        // the projection). If we're gone, do nothing — otherwise updateNotification() below would
+        // re-post the foreground notification as a lingering "zombie" after the service is dead.
+        if (destroyed) return
         stopLive()
         // Projection ended mid-session (expired, revoked, or the user stopped casting). No screenshot
         // fallback: pause the zones and let the user resume from the notification.
