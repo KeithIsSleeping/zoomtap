@@ -13,44 +13,34 @@ Magnify any part of your screen and tap small controls precisely.
 
 ## FULL DESCRIPTION  (≤ 4000 chars)
 
-ZoomTap puts floating magnifier zones on top of any app. Each zone shows a live, zoomed-in view of a part of your screen that you choose — so small, dense, or hard-to-reach controls become big and easy to see. When you tap inside a zone, your tap is forwarded to the exact spot it's magnifying, so you hit tiny targets precisely.
+Create fully customizable live magnification zones and set up profiles to swap between the configurations you use most.
 
-There's no automation and no macros — you are always the one tapping. ZoomTap simply makes the target bigger and easier to hit.
+ZoomTap puts floating magnifier zones on top of any app. Each zone shows a live, zoomed in view of a part of your screen that you pick, so small or hard to reach controls get big and easy to see. Tap inside a zone and your tap gets sent to the exact spot it's magnifying, so you hit tiny targets without missing.
 
-WHY ZOOMTAP
-• Read and hit small buttons, links, and menu items without squinting or mis-tapping.
-• Great for tiny game controls, dense dashboards, fine print, precise UI work, and accessibility needs.
-• Keep a zoomed eye on one part of the screen while you work on another.
+You're always the one tapping. There's no automation and no macros. ZoomTap just makes the target bigger and easier to hit.
 
-HOW IT WORKS
-• Add a zone and drag it wherever you like.
-• Point it at the region you want to magnify (drag the source outline, or set it precisely).
-• Pinch to set the zoom level.
-• Tap the zone — your tap lands on the exact magnified point underneath.
+Good for:
+• Tiny game controls
+• Small buttons, links, and menu items
+• Fine print and dense layouts
+• Anyone who wants to see and tap the small stuff more easily
 
-TWO CAPTURE MODES (you choose — it never switches on its own)
-• Live video: smooth, real-time magnification via screen capture. Android asks permission once per session and shows a recording indicator while it is active.
-• Screenshot interval: a lighter mode that refreshes periodically and needs no recording indicator.
+Make it yours:
+• Add a zone, drag it anywhere, and point it at whatever you want to magnify
+• Pinch to set the zoom level
+• Resize zones and pick rounded or square corners
+• Name your zones and put the label where you want it
+• Save layouts as profiles and switch between them instantly
+• Lock a profile so nothing moves by accident
+• A little floating hub lets you hide, show, edit, switch, and close without opening the app
 
-MAKE IT YOURS
-• Resize zones and their source regions down to the pixel.
-• Rounded or square corners, adjustable opacity.
-• Name each zone and choose where its label sits: bottom, top, centre, or hidden.
-• Save layouts as profiles and switch between them instantly.
-• Lock a profile so nothing moves by accident.
-• A floating control hub lets you hide/show, edit, switch, lock, and exit — without reopening the app.
-• Optional "hide on Home" tucks your zones away when you go to the home screen.
+Two ways to magnify (you pick):
+• Live video: smooth, real time zoom. Android asks permission once per session and shows a recording dot while it's on.
+• Screenshots: a lighter mode that refreshes now and then, no recording dot.
 
-PRIVATE BY DESIGN
-• No account, no ads, no analytics, and no internet permission.
-• Screen capture is used only to draw the zoomed image on your device, in real time. Frames are never saved, recorded to a file, or sent anywhere.
-• Everything you configure stays on your device and is removed when you uninstall.
+Your privacy:
+• No account, no ads, no tracking, and no internet access at all
+• The screen image is only used to draw the zoom on your phone, right then and there. Nothing is ever saved, recorded, or sent anywhere.
+• Everything you set up stays on your device and goes away when you uninstall
 
-PERMISSIONS
-• Accessibility Service — dispatches the tap you make on a zone to the point it is magnifying. It does not read your screen content and only acts when you tap a zone.
-• Screen capture (MediaProjection) — builds the live magnified image in live-video mode; processed on-device only.
-• Display over other apps — draws the floating zones on top of other apps.
-• Foreground service & notification — keeps your zones available while you use other apps.
-• Vibrate — optional haptic feedback when you tap a zone.
-
-ZoomTap is a focused, private tool for anyone who needs to see and tap the small stuff precisely.
+Available on the Google Play Store, completely free. Search for ZoomTap.
