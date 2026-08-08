@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ZoomTap &mdash; Privacy Policy</title>
+  <style>
+    :root {
+      --bg: #0D0D12;
+      --surface: #1C1C28;
+      --cyan: #00E5FF;
+      --text: #FAFAFA;
+      --muted: #B0B0C0;
+      --outline: #2A2A38;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.7;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 56px 24px 96px; }
+    a { color: var(--cyan); }
+    h1 { font-size: 2rem; margin: 0 0 4px; }
+    h2 { font-size: 1.25rem; margin: 40px 0 10px; }
+    .updated { color: var(--muted); margin: 0 0 8px; font-size: .95rem; }
+    .back { display: inline-block; margin-bottom: 28px; color: var(--muted); text-decoration: none; }
+    .back:hover { color: var(--cyan); }
+    .highlight {
+      background: rgba(0,229,255,0.10); border: 1px solid var(--outline);
+      border-radius: 14px; padding: 18px 22px; margin: 24px 0;
+    }
+    ul { padding-left: 22px; }
+    li { margin: 8px 0; }
+    p, li { color: #E8E8F0; }
+    .muted { color: var(--muted); }
+    hr { border: none; border-top: 1px solid var(--outline); margin: 40px 0; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <a class="back" href="index.html">&larr; ZoomTap</a>
+    <h1>Privacy Policy</h1>
+    <p class="updated">Last updated: August 8, 2026</p>
+
+    <p><strong>App:</strong> ZoomTap<br />
+    <strong>Developer:</strong> TeraFlop<br />
+    <strong>Package name:</strong> com.precisionbuttons<br />
+    <strong>Contact:</strong> <a href="mailto:keithklein@gmail.com">keithklein@gmail.com</a></p>
+
+    <p>This Privacy Policy describes how the ZoomTap application (&ldquo;ZoomTap&rdquo;, &ldquo;the app&rdquo;),
+    published on Google Play by TeraFlop (&ldquo;we&rdquo;, &ldquo;us&rdquo;, the developer), handles your
+    information.</p>
+
+    <div class="highlight">
+      <strong>Short version:</strong> ZoomTap does not collect, store, or transmit any personal data.
+      There are no accounts, no analytics, no ads, and no network connections. To magnify part of your
+      screen the app captures the screen <em>on your device</em>, but those pixels are only used to draw
+      the zoomed view in real time &mdash; they are never saved, recorded, or sent anywhere. Everything
+      you configure stays on your device.
+    </div>
+
+    <h2>Information we collect</h2>
+    <p><strong>None.</strong> The app does not collect, request, or transmit any personal or sensitive
+    user data. It has no internet permission and makes no network requests.</p>
+
+    <h2>Data stored on your device</h2>
+    <p>Your zone profiles &mdash; their positions, sizes, zoom levels, styles, and the on-screen source
+    coordinates you set &mdash; are saved locally in the app's private storage on your device only. This
+    data never leaves your device and is removed when you uninstall the app.</p>
+
+    <h2>Screen capture</h2>
+    <p>To show a live, zoomed view of a part of your screen, ZoomTap captures the screen using one of two
+    methods, whichever you choose:</p>
+    <ul>
+      <li><strong>Live video (MediaProjection)</strong> &mdash; Android asks for your permission
+        ("Start recording?") once per session and shows a recording indicator while it is active.</li>
+      <li><strong>Screenshot interval</strong> &mdash; periodic screenshots taken through the
+        Accessibility screenshot API.</li>
+    </ul>
+    <p>In both cases the captured image is used <strong>only</strong> to crop and magnify the region each
+    zone displays, in memory, in real time. Frames are <strong>never</strong> written to storage,
+    recorded to a file, or transmitted off the device (the app has no internet permission). ZoomTap does
+    not switch between these modes on its own &mdash; you pick one in Settings.</p>
+
+    <h2>Accessibility Service</h2>
+    <p>ZoomTap uses Android's Accessibility Service for a single purpose: to perform tap gestures at the
+    screen positions your zones point to, so tapping a zone taps the spot it is magnifying.</p>
+    <ul>
+      <li>It <strong>does not read</strong> the content of your screen. The service is declared with
+        <code>canRetrieveWindowContent=&quot;false&quot;</code> and does not process accessibility
+        events.</li>
+      <li>It <strong>does not act on its own.</strong> A tap only happens when you press one of your
+        zones.</li>
+      <li>It <strong>does not collect, store, or share</strong> any data obtained through the
+        Accessibility API.</li>
+    </ul>
+
+    <h2>Permissions</h2>
+    <ul>
+      <li><strong>Accessibility Service</strong> &mdash; to perform the taps your zones point to (see above).</li>
+      <li><strong>Screen capture (MediaProjection)</strong> &mdash; to build the live magnified image in
+        live-video mode. Used on-device only; never recorded or sent anywhere.</li>
+      <li><strong>Display over other apps</strong> &mdash; to draw your floating zones on top of other
+        apps.</li>
+      <li><strong>Foreground service &amp; notifications</strong> &mdash; to keep your zones available
+        while you use other apps, with a persistent notification as required by Android.</li>
+      <li><strong>Vibrate</strong> &mdash; optional haptic feedback when a zone is tapped.</li>
+    </ul>
+
+    <h2>Third parties</h2>
+    <p>The app contains no third-party SDKs, advertising, analytics, or tracking libraries.</p>
+
+    <h2>Children's privacy</h2>
+    <p>The app does not collect any data from anyone, including children.</p>
+
+    <h2>Changes to this policy</h2>
+    <p>If this policy changes, the updated version will be posted on this page with a new "Last updated"
+    date.</p>
+
+    <h2>Contact</h2>
+    <p>Questions about this policy or the app? Contact the developer, TeraFlop, at
+    <a href="mailto:keithklein@gmail.com">keithklein@gmail.com</a>.</p>
+
+    <hr />
+    <p class="muted">ZoomTap is developed and published on Google Play by TeraFlop, an independent developer.</p>
+  </div>
+</body>
+</html>

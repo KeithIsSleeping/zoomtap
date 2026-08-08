@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ZoomTap</title>
+  <style>
+    :root {
+      --bg: #0D0D12;
+      --surface: #1C1C28;
+      --surface-high: #242433;
+      --cyan: #00E5FF;
+      --magenta: #FF2266;
+      --text: #FAFAFA;
+      --muted: #B0B0C0;
+      --outline: #2A2A38;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(1200px 600px at 50% 120%, rgba(0,229,255,0.10), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 64px 24px 96px; }
+    header { text-align: center; margin-bottom: 48px; }
+    .logo {
+      width: 96px; height: 96px; margin: 0 auto 20px;
+      display: block;
+    }
+    h1 { font-size: 2.4rem; margin: 0 0 6px; letter-spacing: 0.01em; }
+    .tagline { color: var(--muted); font-size: 1.1rem; margin: 0; }
+    .cards { display: grid; gap: 16px; margin-top: 40px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 18px;
+      padding: 24px 26px;
+      text-decoration: none;
+      color: inherit;
+      display: block;
+      transition: border-color .15s ease, transform .15s ease;
+    }
+    .card:hover { border-color: var(--cyan); transform: translateY(-2px); }
+    .card h2 { margin: 0 0 6px; font-size: 1.15rem; }
+    .card h2 .arrow { color: var(--cyan); }
+    .card p { margin: 0; color: var(--muted); font-size: .97rem; }
+    .feature { margin-top: 40px; }
+    .feature ul { padding-left: 20px; color: var(--muted); }
+    .feature li { margin: 6px 0; }
+    footer { text-align: center; margin-top: 56px; color: var(--muted); font-size: .9rem; }
+    a { color: var(--cyan); }
+    .pill {
+      display: inline-block; padding: 4px 12px; border-radius: 999px;
+      background: rgba(0,229,255,0.12); color: var(--cyan);
+      font-size: .8rem; font-weight: 600; letter-spacing: .04em;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <svg class="logo" viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="54" cy="54" r="40" fill="none" stroke="#00E5FF" stroke-width="2" opacity="0.35"/>
+        <circle cx="54" cy="54" r="28" fill="none" stroke="#00E5FF" stroke-width="2" opacity="0.55"/>
+        <line x1="54" y1="6" x2="54" y2="26" stroke="#00E5FF" stroke-width="2"/>
+        <line x1="54" y1="82" x2="54" y2="102" stroke="#00E5FF" stroke-width="2"/>
+        <line x1="6" y1="54" x2="26" y2="54" stroke="#00E5FF" stroke-width="2"/>
+        <line x1="82" y1="54" x2="102" y2="54" stroke="#00E5FF" stroke-width="2"/>
+        <circle cx="54" cy="54" r="13" fill="#FF2266"/>
+        <circle cx="54" cy="54" r="13" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.5"/>
+      </svg>
+      <h1>ZoomTap</h1>
+      <p class="tagline">Magnify any part of your screen — then tap it precisely, on Android.</p>
+    </header>
+
+    <div class="feature card">
+      <span class="pill">WHAT IT DOES</span>
+      <p style="margin-top:14px;">ZoomTap lets you place resizable magnifier zones anywhere on your screen
+      that float over other apps. Each zone shows a live, zoomed‑in view of a screen region you choose,
+      and tapping a zone taps the exact spot it's showing. Organize sets of zones into profiles, lock
+      them to prevent accidental moves, and control everything from a floating hub.</p>
+    </div>
+
+    <div class="cards">
+      <a class="card" href="privacy.html">
+        <h2>Privacy Policy <span class="arrow">&rarr;</span></h2>
+        <p>What data the app collects (spoiler: none), how screen capture is used on‑device, and how the accessibility service works.</p>
+      </a>
+      <a class="card" href="https://github.com/KeithIsSleeping/zoomtap/issues/new?template=bug_report.yml">
+        <h2>Report a bug <span class="arrow">&rarr;</span></h2>
+        <p>Something not working? Open a bug report with the details.</p>
+      </a>
+      <a class="card" href="https://github.com/KeithIsSleeping/zoomtap/issues/new?template=feature_request.yml">
+        <h2>Request a feature / send feedback <span class="arrow">&rarr;</span></h2>
+        <p>Have an idea or a suggestion? I'd love to hear it.</p>
+      </a>
+    </div>
+
+    <footer>
+      ZoomTap by TeraFlop &middot; Questions? <a href="mailto:keithklein@gmail.com">keithklein@gmail.com</a>
+    </footer>
+  </div>
+</body>
+</html>
