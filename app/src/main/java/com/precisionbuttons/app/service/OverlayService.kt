@@ -294,6 +294,10 @@ class OverlayService : Service(), OverlayKeyView.Listener {
                 KeyAccessibilityService.instance?.collapseNotificationShade()
                 resumeCapture()
             }
+            ACTION_USE_SCREENSHOTS -> {
+                KeyAccessibilityService.instance?.collapseNotificationShade()
+                continueInScreenshotMode()
+            }
             ACTION_ADD -> {
                 // Notification actions can occasionally double-deliver; debounce so one tap adds one
                 // key (otherwise two keys land stacked at the same spot).
@@ -719,7 +723,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         if (!wasPaused) {
             Toast.makeText(
                 this,
-                "Screen capture ended \u2014 tap the notification to resume",
+                "Screen capture ended \u2014 tap Resume, or Use screenshots to magnify while recording",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -737,6 +741,31 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         } else {
             requestProjection()
         }
+    }
+
+    /**
+     * Continues magnifying with the accessibility SCREENSHOT source instead of live video, for the
+     * current run only (the saved Live-video preference is left untouched). This is offered from the
+     * capture-paused notification so the magnifier can keep working when live video isn't available —
+     * most importantly ALONGSIDE Android's screen recorder, which uses the same single MediaProjection
+     * slot as live video and so can't run at the same time as it. Screenshot capture uses no
+     * projection, so it coexists with a recording. User-initiated (never an automatic switch).
+     */
+    private fun continueInScreenshotMode() {
+        if (!magnifyActive || !magnifyMode) return
+        // Session-only override: don't persist, so the next Start honours the user's saved mode.
+        liveVideoWanted = false
+        capturePaused = false
+        stopLive()
+        magnifyNeedsReveal = true
+        refreshSourceBoxes()
+        requestMagnifyRefresh(0L)
+        updateNotification()
+        Toast.makeText(
+            this,
+            "Magnifying with screenshots \u2014 works alongside screen recording",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun stopLive() {
@@ -3883,6 +3912,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
             builder.setContentText(getString(R.string.notification_capture_paused))
                 .setContentIntent(action(ACTION_RESUME_CAPTURE, 5))
                 .addAction(0, getString(R.string.action_resume), action(ACTION_RESUME_CAPTURE, 5))
+                .addAction(0, getString(R.string.action_use_screenshots), action(ACTION_USE_SCREENSHOTS, 6))
                 .addAction(0, getString(R.string.action_stop), action(ACTION_STOP, 3))
         } else {
             val editLabel = if (editMode) R.string.action_done else R.string.action_edit
@@ -3965,6 +3995,7 @@ class OverlayService : Service(), OverlayKeyView.Listener {
         const val ACTION_ADD = "com.precisionbuttons.app.ADD"
         const val ACTION_STOP = "com.precisionbuttons.app.STOP"
         const val ACTION_RESUME_CAPTURE = "com.precisionbuttons.app.RESUME_CAPTURE"
+        const val ACTION_USE_SCREENSHOTS = "com.precisionbuttons.app.USE_SCREENSHOTS"
         const val ACTION_PROJECTION_GRANTED = "com.precisionbuttons.app.PROJECTION_GRANTED"
         const val ACTION_PROJECTION_DENIED = "com.precisionbuttons.app.PROJECTION_DENIED"
         private const val EXTRA_RESULT_CODE = "result_code"

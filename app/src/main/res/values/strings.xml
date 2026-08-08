@@ -11,7 +11,8 @@
     <string name="action_show">Show</string>
     <string name="action_stop">Exit</string>
     <string name="action_resume">Resume</string>
-    <string name="notification_capture_paused">Screen capture ended \u2014 tap to resume</string>
+    <string name="action_use_screenshots">Use screenshots</string>
+    <string name="notification_capture_paused">Screen capture ended \u2014 Resume, or use screenshots to magnify while recording</string>
     <string name="accessibility_description">Lets ZoomTap tap the screen for you. No taps happen unless you press a zone. It never reads your screen content or personal data.</string>
     <string name="accessibility_disclosure_title">Enable tap gestures</string>
     <string name="accessibility_disclosure_message">ZoomTap uses Android\'s Accessibility service to tap the screen at positions you choose.\n\n\u2022 It does NOT read any text, app content, or personal data on your screen.\n\u2022 It does NOT act on its own \u2014 a tap only happens when you press one of your zones.\n\u2022 Nothing is collected, stored, or sent anywhere.\n\nNext, turn on \u201CZoomTap\u201D in Accessibility settings.</string>
