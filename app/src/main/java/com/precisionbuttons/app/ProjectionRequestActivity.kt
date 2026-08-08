@@ -2,7 +2,9 @@ package com.precisionbuttons.app
 
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -39,7 +41,17 @@ class ProjectionRequestActivity : AppCompatActivity() {
             finish()
             return
         }
-        runCatching { launcher.launch(mpm.createScreenCaptureIntent()) }
+        // Force ENTIRE-SCREEN capture on Android 14+. Otherwise the system consent dialog defaults
+        // to "A single app", and single-app capture is stopped by the OS the moment that app is
+        // hidden or backgrounded — which would force a fresh consent prompt every time the user
+        // hides/shows the zones. Entire-screen capture persists across hide/show/background (and is
+        // what a magnifier needs, since zones can point anywhere on screen).
+        val captureIntent = if (Build.VERSION.SDK_INT >= 34) {
+            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            mpm.createScreenCaptureIntent()
+        }
+        runCatching { launcher.launch(captureIntent) }
             .onFailure { OverlayService.deliverProjectionDenied(this); finish() }
     }
 
