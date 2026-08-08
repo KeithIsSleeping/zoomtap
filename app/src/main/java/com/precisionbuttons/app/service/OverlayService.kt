@@ -974,7 +974,9 @@ class OverlayService : Service(), OverlayKeyView.Listener {
      * lines stay glued to boxes as they're dragged/resized.
      */
     private fun refreshConnectors() {
-        val show = editMode && magnifyMode && !buttonsHidden && sourceBoxes.isNotEmpty()
+        // While capture is paused the zones are hidden; don't show connectors pointing at hidden
+        // zones (they'd dangle with no zoomed view at the other end).
+        val show = editMode && magnifyMode && !buttonsHidden && !capturePaused && sourceBoxes.isNotEmpty()
         if (!show) { removeConnectors(); return }
         if (connectorOverlay != null) return
         val view = ConnectorView(this).apply { provider = { buildConnectorLinks() } }
@@ -1000,7 +1002,12 @@ class OverlayService : Service(), OverlayKeyView.Listener {
      */
     private fun refreshSourceBoxes() {
         removeSourceBoxes()
-        if (!magnifyMode || buttonsHidden) return
+        // Not while magnify is off, the buttons are hidden, or capture is paused. In the paused
+        // state the magnify zones are hidden (no live/held frame), so their source outlines and the
+        // connector lines must be hidden too — otherwise a later refresh (rotation, entering edit,
+        // lock change) would re-show a source box + dotted connector with no visible zone at the
+        // other end. removeSourceBoxes() above already tore down any connectors.
+        if (!magnifyMode || buttonsHidden || capturePaused) return
         val (sw, sh) = screenSize()
         val padPx = magSourcePadPx
         keyViews.forEach { kv ->
