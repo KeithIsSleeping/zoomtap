@@ -166,11 +166,12 @@ class LiveCapturer(
      * flip leaves the mirror letterboxed and scaled into the old aspect ratio — the crop then pulls
      * from the wrong screen region (its coordinates no longer line up with the source outline).
      *
-     * We fully RECREATE the VirtualDisplay + ImageReader at the new size rather than calling
-     * VirtualDisplay.resize()/setSurface(): on an AUTO_MIRROR display those don't reliably re-fit the
-     * mirrored content to the new surface (it stays letterboxed into the old aspect on many devices),
-     * whereas a freshly created auto-mirror display always mirrors the current screen cleanly and
-     * screen-aligned. The MediaProjection token is reused (only the virtual display is remade).
+     * We resize the EXISTING VirtualDisplay ([VirtualDisplay.resize]) and point it at a fresh
+     * [ImageReader] of the new size via [VirtualDisplay.setSurface]. We must NOT call
+     * [MediaProjection.createVirtualDisplay] a second time: on Android 14+ the projection token is
+     * single-use for creating a virtual display, so a second create throws "invalid projection" and
+     * the OS stops the whole projection (observed as a capture that dies on the first rotation, e.g.
+     * a landscape game returning to portrait on Home). resize()+setSurface keep the one token valid.
      *
      * Runs on the capture thread so it can't race [onImage]; no-op if not running or size unchanged.
      */
@@ -180,29 +181,24 @@ class LiveCapturer(
         handler.post {
             if (!running) return@post
             if (w == width && h == height) return@post
-            val proj = projection ?: return@post
+            val vd = virtualDisplay ?: return@post
             val newReader = runCatching {
                 ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
             }.getOrNull() ?: return@post
             newReader.setOnImageAvailableListener({ r -> onImage(r) }, handler)
-            val newVd = runCatching {
-                proj.createVirtualDisplay(
-                    "pb-live",
-                    w, h, densityDpi,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                    newReader.surface,
-                    null,
-                    handler
-                )
-            }.getOrNull()
-            if (newVd == null) {
-                // Couldn't remake it; keep the old display running rather than going black.
+            val ok = runCatching {
+                // Resize the mirror to the new display size, then swap it onto the new reader's
+                // surface. Reusing the same VirtualDisplay keeps the single-use projection token valid.
+                vd.resize(w, h, densityDpi)
+                vd.setSurface(newReader.surface)
+                true
+            }.getOrDefault(false)
+            if (!ok) {
+                // Couldn't resize; keep the old reader/surface running rather than going black.
                 runCatching { newReader.close() }
                 return@post
             }
-            val oldVd = virtualDisplay
             val oldReader = imageReader
-            virtualDisplay = newVd
             imageReader = newReader
             width = w
             height = h
@@ -210,7 +206,6 @@ class LiveCapturer(
             // recycled while the main thread is still reading it. It clears itself when the in-flight
             // consumer finishes (or via the stale-gate safety), and the next image rebuilds the
             // bitmap at the new size.
-            runCatching { oldVd?.release() }
             runCatching { oldReader?.close() }
         }
     }
