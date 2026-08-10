@@ -1,18 +1,3 @@
-# ZoomTap — Google Play store listing
-
-Paste these into Play Console → Main store listing.
-Limits: Short description ≤ 80 characters · Full description ≤ 4000 characters.
-
----
-
-## SHORT DESCRIPTION  (≤ 80 chars)
-
-Magnify any part of your screen and tap small controls precisely.
-
----
-
-## FULL DESCRIPTION  (≤ 4000 chars)
-
 Create fully customizable live magnification zones and set up profiles to swap between the configurations you use most. ZoomTap puts floating magnifier zones on top of any app.
 
 Each zone shows a live, zoomed in view of a part of your screen that you pick, so small or hard to reach controls get big and easy to see. Tap inside a zone and your tap gets sent to the exact spot it's magnifying, so you hit tiny targets without missing.
