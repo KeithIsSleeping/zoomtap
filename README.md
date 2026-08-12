@@ -2,6 +2,14 @@
 
 **Floating magnifier zones that show a live, zoomed view of any part of your screen — so you can tap it precisely.**
 
+<p align="center">
+  <a href="https://play.google.com/store/apps/details?id=com.precisionbuttons">
+    <img src="https://img.shields.io/badge/Google%20Play-Download-brightgreen?logo=googleplay&logoColor=white" alt="Get ZoomTap on Google Play">
+  </a>
+  <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License">
+  <img src="https://img.shields.io/badge/min%20SDK-26-orange" alt="Min SDK 26">
+</p>
+
 ZoomTap puts always‑on‑top *magnifier zones* anywhere on your screen. Each zone shows a
 live, zoomed‑in view of a different screen region you choose (its **source region**), so
 small or hard‑to‑see controls become big and easy to read. Tapping (or long‑pressing) a
@@ -11,6 +19,14 @@ a tiny control in any app or game without squinting.
 <p align="center">
   <img src="play-assets/feature_graphic_1024x500.png" alt="ZoomTap" width="640">
 </p>
+
+## Download
+
+ZoomTap is free on Google Play, with no ads and no tracking:
+
+**[Get it on Google Play →](https://play.google.com/store/apps/details?id=com.precisionbuttons)**
+
+Or [build it from source](#building-from-source).
 
 ## Features
 
@@ -107,3 +123,11 @@ intact — no analytics, tracking, ads, or network calls.
 ## License
 
 Released under the [MIT License](LICENSE).
+
+---
+
+<p align="center">
+  <a href="https://play.google.com/store/apps/details?id=com.precisionbuttons">Google Play</a> ·
+  <a href="https://keithissleeping.github.io/zoomtap/">Website</a> ·
+  <a href="https://keithissleeping.github.io/zoomtap/privacy.html">Privacy Policy</a>
+</p>
